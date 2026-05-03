@@ -1,0 +1,266 @@
+import React, { useState, useEffect, useRef } from 'react';
+import HeartVisualizer from './components/HeartVisualizer';
+import MetricsPanel from './components/MetricsPanel';
+import LogViewer from './components/LogViewer';
+import ChartsPanel from './components/ChartsPanel';
+import ControlPanel from './components/ControlPanel';
+
+function App() {
+  const [heartState, setHeartState] = useState(null);
+  const [logs, setLogs] = useState([]);
+  const [bpm, setBpm] = useState(60);
+  const [isExited, setIsExited] = useState(false);
+  
+  const audioCtx = useRef(null);
+  const lastPhase = useRef("");
+  const flatlineOsc = useRef(null);
+
+  // Función para inicializar/reanudar el audio tras interacción
+  const resumeAudio = () => {
+    if (!audioCtx.current) {
+      audioCtx.current = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.current.state === 'suspended') {
+      audioCtx.current.resume();
+    }
+  };
+
+  const playBeep = (freq, duration, volume = 0.3) => {
+    try {
+      const context = audioCtx.current;
+      if (!context || context.state === 'suspended') return;
+
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, context.currentTime);
+      
+      gain.gain.setValueAtTime(volume, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + duration);
+
+      osc.connect(gain);
+      gain.connect(context.destination);
+
+      osc.start();
+      osc.stop(context.currentTime + duration);
+    } catch (e) {
+      // Ignorar errores de audio silenciosamente
+    }
+  };
+
+  const playShockSound = () => {
+    try {
+      const context = audioCtx.current;
+      if (!context || context.state === 'suspended') return;
+      
+      const bufferSize = context.sampleRate * 0.3;
+      const buffer = context.createBuffer(1, bufferSize, context.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+      
+      const noise = context.createBufferSource();
+      noise.buffer = buffer;
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0.4, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.3);
+      
+      noise.connect(gain);
+      gain.connect(context.destination);
+      noise.start();
+    } catch (e) {}
+  };
+
+  useEffect(() => {
+    const eventSource = new EventSource('http://localhost:8080/api/heart/stream');
+
+    eventSource.addEventListener('heartbeat', (event) => {
+      const data = JSON.parse(event.data);
+      console.log("Heartbeat State:", { status: data.status, mode: data.mode, patologia: data.patologia });
+      setHeartState(data);
+      
+      // Sonidos de eventos especiales (Shock)
+      if (data.action && data.action.includes("DESCarga")) {
+        playShockSound();
+      }
+
+      // Sonido de monitor clínico sincronizado
+      if (data.status === 'PLAY' && data.phase !== lastPhase.current) {
+        if (data.phase === "Contracción Isovolumétrica") playBeep(950, 0.1, 0.2); 
+        if (data.phase === "Relajación Isovolumétrica") playBeep(1100, 0.08, 0.15); 
+        lastPhase.current = data.phase;
+      }
+
+      setLogs((prevLogs) => {
+        const newLogs = [...prevLogs, data];
+        if (newLogs.length > 100) return newLogs.slice(newLogs.length - 100);
+        return newLogs;
+      });
+    });
+
+    eventSource.onerror = (error) => {
+      console.error("SSE Error:", error);
+    };
+
+    return () => eventSource.close();
+  }, []);
+
+  // Sonido de Asistolia (Flatline)
+  useEffect(() => {
+    const isFlatline = heartState && heartState.patologia === 'ASISTOLIA' && heartState.status === 'PLAY';
+    const context = audioCtx.current;
+
+    if (isFlatline && context && context.state !== 'suspended') {
+      if (!flatlineOsc.current) {
+        const osc = context.createOscillator();
+        const gain = context.createGain();
+        
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1000, context.currentTime);
+        gain.gain.setValueAtTime(0.1, context.currentTime);
+        
+        osc.connect(gain);
+        gain.connect(context.destination);
+        osc.start();
+        
+        flatlineOsc.current = { osc, gain };
+      }
+    } else {
+      if (flatlineOsc.current) {
+        try {
+          flatlineOsc.current.osc.stop();
+        } catch(e) {}
+        flatlineOsc.current = null;
+      }
+    }
+
+    return () => {
+      if (flatlineOsc.current) {
+        try {
+          flatlineOsc.current.osc.stop();
+        } catch(e) {}
+        flatlineOsc.current = null;
+      }
+    };
+  }, [heartState?.patologia, heartState?.status]);
+
+  // Alarma para FV
+  useEffect(() => {
+    let alarmInterval;
+    if (heartState && heartState.patologia === 'FIB_VENTRICULAR' && heartState.status === 'PLAY') {
+      alarmInterval = setInterval(() => {
+        playBeep(880, 0.1, 0.1);
+      }, 800);
+    }
+    return () => clearInterval(alarmInterval);
+  }, [heartState?.patologia, heartState?.status]);
+
+  const handleBpmChange = (e) => {
+    const newBpm = e.target.value;
+    setBpm(newBpm);
+    fetch(`http://localhost:8080/api/heart/bpm?bpm=${newBpm}`, { method: 'POST' });
+  };
+
+  const handleCommand = (action, mode) => {
+    resumeAudio(); // IMPORTANTE: Reanudar audio en cada interacción
+    let url = `http://localhost:8080/api/heart/command?action=${action}`;
+    if (mode) url += `&mode=${mode}`;
+    fetch(url, { method: 'POST' }).catch(console.error);
+  };
+
+  const handleExit = () => {
+    handleCommand('STOP');
+    setIsExited(true);
+  };
+
+  const handleRestart = () => {
+    setLogs([]);
+    handleCommand('STOP');
+    setTimeout(() => {
+      handleCommand('PLAY');
+    }, 200);
+  };
+
+  const handlePatologia = (tipo) => {
+    fetch(`http://localhost:8080/api/heart/patologia?tipo=${tipo}`, { method: 'POST' })
+      .then(() => {
+        if (tipo === 'FIB_VENTRICULAR') setBpm(200);
+        else if (tipo === 'FIB_AURICULAR') setBpm(120);
+        else if (tipo === 'NORMAL') setBpm(60);
+      })
+      .catch(console.error);
+  };
+
+  const isCritical = heartState && (heartState.patologia === 'FIB_VENTRICULAR' || heartState.patologia === 'ASISTOLIA');
+
+  if (isExited) {
+    return (
+      <div className="exit-screen">
+        <h1>Simulación Finalizada</h1>
+        <p>El sistema concurrente se ha detenido de manera segura.</p>
+        <button className="btn btn-play" onClick={() => { setIsExited(false); handleCommand('PLAY'); }}>
+          Reiniciar Simulación
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`app-container expanded ${isCritical ? 'critical-alert' : ''}`}>
+      <div className="header">
+        <h1>Simulador de Ciclo Cardíaco</h1>
+        <p>Modelo Concurrente Sincronizado</p>
+      </div>
+
+      {heartState && (
+        <div className="controls-container">
+          <ControlPanel 
+            status={heartState.status} 
+            mode={heartState.mode} 
+            manualPause={heartState.manualPause}
+            onCommand={handleCommand} 
+            onExit={handleExit} 
+            onRestart={handleRestart}
+            onPatologia={handlePatologia}
+            patologiaActual={heartState.patologia}
+          />
+        </div>
+      )}
+
+      <div className="visualizer-column">
+        {heartState ? (
+          <HeartVisualizer state={heartState} />
+        ) : (
+          <div className="glass-panel" style={{ height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <h2>Esperando conexión con el Backend...</h2>
+          </div>
+        )}
+        
+        <div className="controls glass-panel" style={{marginTop: '10px'}}>
+          <label style={{ fontWeight: 'bold' }}>Frecuencia (BPM): {bpm}</label>
+          <input 
+            type="range" 
+            min="30" max="180" 
+            value={bpm} 
+            onChange={handleBpmChange} 
+            disabled={heartState && heartState.mode !== 'CONTINUOUS'}
+          />
+        </div>
+      </div>
+
+      <div className="metrics-column">
+        <MetricsPanel state={heartState} />
+      </div>
+
+      <div className="charts-column">
+        {logs.length > 0 && <ChartsPanel data={logs} />}
+      </div>
+
+      <div className="logs-container">
+        <LogViewer logs={logs} />
+      </div>
+    </div>
+  );
+}
+
+export default App;

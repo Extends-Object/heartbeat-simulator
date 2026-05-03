@@ -1,0 +1,11 @@
+com\heartsimulator\model\HeartState$SimStatus.class
+com\heartsimulator\concurrency\VentricleTask.class
+com\heartsimulator\HeartSimulatorApplication.class
+com\heartsimulator\concurrency\Pacemaker.class
+com\heartsimulator\concurrency\AtriaTask.class
+com\heartsimulator\model\HeartState$SimMode.class
+com\heartsimulator\model\HeartState.class
+com\heartsimulator\model\HeartState$HeartStateSnapshot.class
+com\heartsimulator\model\HeartState$Patologia.class
+com\heartsimulator\controller\HeartController.class
+com\heartsimulator\SimulatorConfig.class
