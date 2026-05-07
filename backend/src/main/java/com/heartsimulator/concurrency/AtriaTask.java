@@ -1,6 +1,7 @@
 package com.heartsimulator.concurrency;
 
 import com.heartsimulator.model.HeartState;
+import com.heartsimulator.model.Patologia;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
@@ -37,7 +38,7 @@ public class AtriaTask implements Runnable {
                 heartState.awaitPacing((long)(cycleDuration * 0.12)); 
 
                 // 3. Señal al Nodo AV (Ventrículos) antes de relajarse
-                if (heartState.getPatologia() == HeartState.Patologia.FIB_AURICULAR) {
+                if (heartState.getPatologia() == Patologia.FIB_AURICULAR) {
                     double rand = Math.random();
                     if (rand < 0.4) {
                         // NO señala (latido bloqueado por Nodo AV)

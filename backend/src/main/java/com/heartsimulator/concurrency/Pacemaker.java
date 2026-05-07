@@ -1,6 +1,7 @@
 package com.heartsimulator.concurrency;
 
 import com.heartsimulator.model.HeartState;
+import com.heartsimulator.model.Patologia;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
@@ -9,7 +10,7 @@ import jakarta.annotation.PostConstruct;
 public class Pacemaker implements Runnable {
 
     private final HeartState heartState;
-    private int bpm = 60; // Frecuencia cardíaca inicial
+    private int bpm = 60;                           // Frecuencia cardíaca inicial
     private boolean running = true;
 
     public Pacemaker(HeartState heartState) {
@@ -22,16 +23,30 @@ public class Pacemaker implements Runnable {
         pacemakerThread.start();
     }
 
+    /**
+     * Setea el BPM acorde al que se va seleccionando en el componente de frontend
+     * @param bpm
+     */
     public void setBpm(int bpm) {
         if (bpm > 0) {
             this.bpm = bpm;
         }
     }
 
+    /**
+     * Retorna el BPM que almacena
+     * Cuando el frontend arranca, setea el valor que lee: inicialmente establecido en 60
+     * @return
+     */
     public int getBpm() {
         return bpm;
     }
 
+
+    /**
+     * Sobreescritura del método run de Runnable
+     *
+     */
     @Override
     public void run() {
         while (running) {
@@ -40,9 +55,9 @@ public class Pacemaker implements Runnable {
                 int cycleDurationMs = (60 * 1000) / bpm;
                 
                 // Manejo de patologías en el Marcapasos
-                HeartState.Patologia pat = heartState.getPatologia();
+                Patologia pat = heartState.getPatologia();
 
-                if (pat == HeartState.Patologia.ASISTOLIA) {
+                if (pat == Patologia.ASISTOLIA) {
                     // En asistolia, el corazón no late, solo mantenemos la diástole base
                     heartState.incrementCycle();
                     heartState.diastole();
@@ -50,7 +65,7 @@ public class Pacemaker implements Runnable {
                     continue; // Saltar el ciclo de latido
                 }
 
-                if (pat == HeartState.Patologia.FIB_AURICULAR) {
+                if (pat == Patologia.FIB_AURICULAR) {
                     cycleDurationMs = 250 + (int)(Math.random() * 1000);
                 }
                 

@@ -1,5 +1,7 @@
 package com.heartsimulator.model;
 
+import com.heartsimulator.utils.EvaluateRules;
+
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -7,61 +9,103 @@ import java.util.function.Consumer;
 
 public class HeartState {
 
-    public enum SimMode { CONTINUOUS, PHASE, STEP }
-    public enum SimStatus { PLAY, PAUSE, STOP }
-    public enum Patologia { NORMAL, ASISTOLIA, ESTENOSIS, FIB_AURICULAR, FIB_VENTRICULAR }
-
     // Thread-safe lock
     private final ReentrantLock lock = new ReentrantLock();
 
     // Conditions for causal ordering
-    private final Condition atriaCondition = lock.newCondition();
-    private final Condition ventricleCondition = lock.newCondition();
+    private final Condition atriaCondition = lock.newCondition();               // Condición aurículas
+    private final Condition ventricleCondition = lock.newCondition();           // Condición ventrículos
     
     // Condition for playback control
-    private final Condition paceCondition = lock.newCondition();
+    private final Condition paceCondition = lock.newCondition();                // Condición simulación (pausa / en marcha)
 
+    /**
+     * ESTADO INICIAL
+     */
     // Simulation Control
     private SimMode mode = SimMode.CONTINUOUS;
     private SimStatus status = SimStatus.PLAY;
     private Patologia patologia = Patologia.NORMAL;
-    private boolean manualPause = false;
-    
+    private boolean manualPause = false;                             // Pausado manual de la simulación
 
-
+    /**
+     * Se establecen las presiones iniciales
+     */
     // Pressures (mmHg)
     private double atrialPressure = 4.0;
     private double ventricularPressure = 2.0;
     private double arterialPressure = 80.0;
 
+    /**
+     * Establece el volúmen inicial y el inicio del ECG
+     */
     // Volumes & ECG
-    private double ventricularVolume = 120.0; // Volumen Telediastólico (EDV)
-    private double ecgSignal = 0.0; // mV
+    private double ventricularVolume = 120.0;           // Volumen Telediastólico (EDV)
+    private double ecgSignal = 0.0;                     // mV
 
+    /**
+     * Estados iniciales
+     * Inicialmente aurículas y ventrículos están en reposo
+     */
     // States
     private boolean atriaContracted = false;
     private boolean ventriclesContracted = false;
 
+    /**
+     * Estado inicial de las válvulas
+     * Inicialmente las válvulas aurículo-ventriculares están abiertas
+     * Válvulas semilunares están cerradas
+     * Gracias a este estado inicial se puede dar el llenado pasivo de los ventrículos
+     */
     // Computed states (Valves and Flow)
     private boolean avValvesOpen = true;
     private boolean slValvesOpen = false;
-    private String flow = "pasivo";
-    
+    private String flow = "pasivo";                             // Flujo inicial es pasivo
+
+    /**
+     * Etapa inicial - Inicio en Diástole
+     * Aurículas y ventrículos relajados
+     */
     // Cycle info
     private int cycleCount = 0;
     private String currentPhase = "Diástole";
 
+
+    /**
+     * Para emitir cambios de estado del corazón
+     * Se construye HeartStateSnapshot con la foto actual de todo el estado y se entrega al consumer
+     * Quien lo quería recibe esa foto y hace lo que necesite (como mandarla al frontend para refrescar UI en tiempo real)
+     */
     // Callback to notify listeners (SSE)
     private Consumer<HeartStateSnapshot> onStateChange;
 
+    private EvaluateRules rules;
+
     public HeartState() {
-        evaluateRules();
+//        this.rules.evaluateRules(this.avValvesOpen, this.slValvesOpen, this.atrialPressure, this.ventricularPressure, this.arterialPressure, this.flow);
+        this.evaluateRules();
     }
 
+    /**
+     * Se registra el listener
+     * @param listener
+     */
     public void setOnStateChange(Consumer<HeartStateSnapshot> listener) {
         this.onStateChange = listener;
     }
 
+
+    /**
+     * Cambia el modo de la simulación y ajusta el status
+     * Esto despierta a los hilos para que reaccionen al nuevo modo
+     * Adquiere lock porque toca campos compartidos
+     * Guarda el nuevo modo (CONTINUOUS, PHASE o STEP)
+     * Si es PHASE o STEP = status PAUSE. Los hilos quedan congelados esperando el siguiente click
+     * Si es CONTINUOUS y estaba en pausa = status PLAY. Reanuda marcha automática
+     * signalAll() --> Despierta todos los hilos dormidos
+     * Por último, libera el lock
+     * @param newMode
+     */
     // --- Control Commands ---
     public void setMode(SimMode newMode) {
         lock.lock();
@@ -81,6 +125,26 @@ public class HeartState {
         }
     }
 
+
+    /**
+     * Setea la patología que es seleccionada desde el frontend y viene desde el controller
+     * Necesita el lock --> Patología y ecgSignal los leen y modifican otros hilos simultáneamente
+     * Garantiza que los hilos lean estados anteriores o actual completos, no mezclados
+     * Bloque try --> Cambia la patología. Cuando los hilos entren en sus Switch (patología)
+     * aplicarán el comportamiento de la nueva patología
+     *
+     * Para la fibrilación ventricular el ECG queda con valores caóticos
+     * Problema --> El cambio entre el momento en que se invoca setPatologia(NORMAL) y que se ejecuta
+     * la siguiente fase (sobreescribir los valores ECG con los normales) puede tardar
+     * Esto podría mostrar un snapshot que se envíe al frontend durante esos instantes que
+     * muestre valores no correspondientes con el estado NORMAL
+     * Se fuerza el ECG signal a 0.0 ya mismo para que los snapshots intermedios muestren
+     * la línea base y no el residuo caótico de la patología anterior
+     *
+     * Se hace solo para NORMAL ya que es el único estado estable que se ve perjudicado
+     * al arrastrar basura de los estados caóticos previos
+     * @param nuevaPatologia
+     */
     public void setPatologia(Patologia nuevaPatologia) {
         lock.lock();
         try {
@@ -94,12 +158,21 @@ public class HeartState {
         }
     }
 
+
+    /**
+     * Retorna la patología actual
+     * @return
+     */
     public Patologia getPatologia() {
         return patologia;
     }
 
 
-
+    /**
+     * Simula la desfibrilación, comportamiento que depende del estado del corazón
+     * Si la patología es la fibrilación ventricular, funciona
+     * Cambia a patología NORMAL y reestablece los valores
+     */
     public void shock() {
         lock.lock();
         try {
@@ -107,15 +180,21 @@ public class HeartState {
                 this.patologia = Patologia.NORMAL;
                 this.arterialPressure = 80.0;
                 this.ventricularPressure = 10.0;
-                notifyStateChange("⚡ DESCarga Eléctrica (Desfibrilación Exitosa)");
+                notifyStateChange("⚡ DESCarga Electrica (Desfibrilacion Exitosa)");
             } else {
-                notifyStateChange("⚡ DESCarga Eléctrica (Innecesaria)");
+                notifyStateChange("⚡ DESCarga Electrica (Innecesaria)");
             }
         } finally {
             lock.unlock();
         }
     }
 
+
+    /**
+     * Pausa manual = pulsación de botón PAUSE en frontend
+     * Pausa automática = la causa el sistema al estar en modo STEP o PHASE
+     * Despierta todos los hilos dormidos y reanuda la simulación
+     */
     public void play() {
         lock.lock();
         try {
@@ -128,6 +207,14 @@ public class HeartState {
         }
     }
 
+    /**
+     * Puede haber hilos que estén dormidos cumpliendo un timeout. Estos hilos no están escuchando
+     * si deben dormirse, están dormidos hasta que termine su timeout.
+     * signalAll() --> Los despierta, pero como el modo actual es PAUSE, los vuelve a dormir
+     * Cuando cambia el modo y se despiertan, el timeout que tenían se preserva, no se pierde ni
+     * se reinicia. El hilo continúa esperando el tiempo que le quedaba pendiente.
+     * El tiempo de PAUSA no se descuenta del TIMEOUT.
+     */
     public void pause() {
         lock.lock();
         try {
@@ -140,6 +227,11 @@ public class HeartState {
         }
     }
 
+    /**
+     * Detiene la simulación --> Avisa a todos los hilos que aborten
+     * Se resetean todos los parámetros al modo DEFAULT
+     * Se pone en modo PAUSA para que el siguiente snapshot se capture al colocar PLAY
+     */
     public void stopSim() {
         lock.lock();
         try {
@@ -167,45 +259,86 @@ public class HeartState {
         }
     }
 
+    /**
+     * Cada hilo al despertar mira el estado actual y decidde qué hacer
+     * Si está en PAUSE --> Vuelve a dormir en await()
+     * Si está en STOP --> Finaliza
+     * Si está en PLAY --> Continúa (si hay timeout pendiente, lo retoma)
+     * Las variables locales del hilo se mantienen
+     * El hilo no salta a un sitio nuevo, sino que continúa desde donde estaba pausado y
+     * vuelve a comprobar las condiciones del bucle. Si las condiciones cambiaron,
+     * irá por una rama distinta; si no, sigue como iba.
+     */
     public void nextStep() {
         lock.lock();
         try {
             this.status = SimStatus.PLAY;
-            paceCondition.signalAll();
+            paceCondition.signalAll();      // No cambia el estado de los hilos, solo los despierta
         } finally {
             lock.unlock();
         }
     }
 
+    /**
+     * Simula el "ritmo" del corazón
+     * Cuando un hilo termina una fase y necesita esperar X milisegundos antes de la siguiente
+     * Es un sleep interrumpible y controlable que respeta los comandos PLAY/ PAUSE/ STOP
+     * Adquiere el lock porque accede al status
+     * Si el estado es STOP --> Frena todo
+     * La simulación trabaja con nanosegundos
+     *
+     * Chequeos múltiples de STOP --> Esto es porque entre cada operación que libera y readquiere
+     * el lock [await, awaitNanos] otro hilo pudo haber ejecutado el STOP
+     * Esto garantiza respuesta inmediata al STOP y evita que el hilo continúe como si nada
+     * hasta completar el DELAY
+     *
+     * Este método conecta los comandos del usuario con el ritmo de los hilos del corazón
+     *
+     * @param delayMs
+     * @throws InterruptedException
+     */
     public void awaitPacing(long delayMs) throws InterruptedException {
         lock.lock();
         try {
+
+            //Chequeo inicial de STOP --> Si ya está detenida antes de empezar a esperar, no tiene
+            // sentido entrar en el bucle, sale por excepción
             if (status == SimStatus.STOP) throw new InterruptedException("Simulación Detenida");
 
             long nanos = TimeUnit.MILLISECONDS.toNanos(delayMs);
             while (nanos > 0) {
+
+                // Re-chequea el STOP
                 if (status == SimStatus.STOP) throw new InterruptedException("Simulación Detenida");
-                
+
+                // El hilo duerme indefinidamente
                 while (status == SimStatus.PAUSE) {
                     paceCondition.await();
                 }
-                
+
+                // Re-chequea el STOP
                 if (status == SimStatus.STOP) throw new InterruptedException("Simulación Detenida");
-                
-                long startWait = System.nanoTime();
-                long waited = paceCondition.awaitNanos(nanos);
-                long elapsed = System.nanoTime() - startWait;
-                nanos -= elapsed;
+
+                // Duerme el hilo el tiempo que falta y descuenta lo que durmió
+                long startWait = System.nanoTime();             // Marca cuando empieza a dormir
+                long waited = paceCondition.awaitNanos(nanos);  // Se duerme esos nanos (puede despertar antes)
+                long elapsed = System.nanoTime() - startWait;   // Calcula cuánto durmió
+                nanos -= elapsed;                               // Resta ese tiempo del total pendiente
             }
-            
+
+            // Re-chequea el STOP
             if (status == SimStatus.STOP) throw new InterruptedException("Simulación Detenida");
         } finally {
             lock.unlock();
         }
     }
 
+
+    /**
+     * AURÍCULAS
+     * Toma el estado de la patología seteada en estado SISTOLE AURICULAR
+     */
     // --- Atria actions ---
-    
     public void contractAtria() {
         lock.lock();
         try {
@@ -261,6 +394,10 @@ public class HeartState {
         }
     }
 
+    /**
+     * Método opuesto a contractAtria()
+     * Setea la presión y recalcula el estado de las válvulas con evaluateRules()
+     */
     public void relaxAtria() {
         lock.lock();
         try {
@@ -273,8 +410,11 @@ public class HeartState {
         }
     }
 
+    /**
+     * VENTRÍCULOS
+     * Toma el estado de la patología seteada en estado CONTRACCIÓN ISOVOLUMÉTRICA
+     */
     // --- Ventricle actions ---
-
     public void isovolumetricContraction() {
         lock.lock();
         try {
@@ -327,6 +467,10 @@ public class HeartState {
         }
     }
 
+    /**
+     * VENTRÍCULOS
+     * Toma el estado de la patología seteada en estado EYECCIÓN VENTRICULAR
+     */
     public void ventricularEjection() {
         lock.lock();
         try {
@@ -377,6 +521,10 @@ public class HeartState {
         }
     }
 
+    /**
+     * VENTRÍCULOS
+     * Toma el estado de la patología seteada en estado RELAJACIÓN ISOVOLUMÉTRICA
+     */
     public void isovolumetricRelaxation() {
         lock.lock();
         try {
@@ -422,6 +570,9 @@ public class HeartState {
         }
     }
 
+    /**
+     * Setea los valores del estado de la patología seteada en DIASTOLE
+     */
     public void diastole() {
         lock.lock();
         try {
@@ -464,12 +615,27 @@ public class HeartState {
         }
     }
 
+    /**
+     * Los métodos definidos en esa sección son los que definen el ciclo natural del corazón
+     * Un latido debe respetar una secuencia obligatoria
+     *      1. Nodo SA (pacemake) dispara --> Manda señal a aurículas
+     *      2. Aurículas se contraen --> Manda señal a nodo AV
+     *      3. Ventrículos se contraen
+     *      4. Todos vuelven al inicio
+     *
+     * Conditions --> Una por evento
+     *      a) Momento de contraer aurículas (atriaCondition)
+     *      b) Momento de contraer ventrículos (ventricleCondition)
+     *
+     *  Si compartieran la condición --> Al hacer signalAll(), se despiertan los dos a la vez
+     *
+     * @throws InterruptedException
+     */
     // --- Signals & Conditions ---
-
     public void waitForAtriaSignal() throws InterruptedException {
         lock.lock();
         try {
-            atriaCondition.await();
+            atriaCondition.await();     // Duerme a la aurícula hasta que el pacemaker le diga
         } finally {
             lock.unlock();
         }
@@ -478,7 +644,7 @@ public class HeartState {
     public void signalAtria() {
         lock.lock();
         try {
-            atriaCondition.signalAll();
+            atriaCondition.signalAll();     // El pacemaker la llama cuando le toca
         } finally {
             lock.unlock();
         }
@@ -487,7 +653,7 @@ public class HeartState {
     public void waitForVentricleSignal() throws InterruptedException {
         lock.lock();
         try {
-            ventricleCondition.await();
+            ventricleCondition.await();     // Duerme al ventrículo hasta que la aurícula lo despierte
         } finally {
             lock.unlock();
         }
@@ -496,12 +662,18 @@ public class HeartState {
     public void signalVentricle() {
         lock.lock();
         try {
-            ventricleCondition.signalAll();
+            ventricleCondition.signalAll();     // El hilo de aurícula lo despierta al terminar su sístole
         } finally {
             lock.unlock();
         }
     }
-    
+
+
+    /**
+     * Lleva la cuenta de los latidos completos
+     * Necesita el lock porque "++" no es atómico --> Lee, suma, escribe
+     * Un hilo puede perder un incremente si lo hacen dos a la vez
+     */
     public void incrementCycle() {
         lock.lock();
         try {
@@ -511,31 +683,49 @@ public class HeartState {
         }
     }
 
-    // --- Reglas de Negocio (Business Rules) ---
 
+    /**
+     * A partir de las presiones actuales, deduce automáticamente el estado de las válvulas,
+     * el tipo de flujo sanguíneo, y detecta los ruidos cardíacos ("lub-dub").
+     * Se llama después de cada cambio de presión en todas las fases
+     * Las válvulas son pasivas, se abren o cierran solas según la diferencia de presiones a ambos lados
+     *
+     * Válvulas AV (mitral y tricúspide, entre aurículas y ventrículos): abiertas si la presión auricular es mayor → la
+     * sangre fluye de aurículas a ventrículos.
+     * Válvulas semilunares (aórtica y pulmonar, entre ventrículos y arterias): abiertas si la presión ventricular
+     * es mayor → la sangre sale del corazón.
+     */
+    // --- Reglas de Negocio (Business Rules) ---
     private void evaluateRules() {
-        boolean oldAv = this.avValvesOpen;
+        boolean oldAv = this.avValvesOpen;          // Guarda el estado anterior de las válvulas
         boolean oldSl = this.slValvesOpen;
 
-        this.avValvesOpen = this.atrialPressure > this.ventricularPressure;
+        this.avValvesOpen = this.atrialPressure > this.ventricularPressure;     // Calcula el nuevo estado según las presiones
         this.slValvesOpen = this.ventricularPressure > this.arterialPressure;
 
-        if (this.slValvesOpen) {
-            this.flow = "eyección";
+        if (this.slValvesOpen) {                                             // Verifica la acción según el nuevo estado
+            this.flow = "eyección";  // Vaciado de ventrículos               // Deterina el nuevo flujo
         } else if (this.avValvesOpen) {
-            this.flow = "pasivo";
+            this.flow = "pasivo";    // Llenado pasivo de ventrícuos (AV abiertas)
         } else {
-            this.flow = "sin flujo";
+            this.flow = "sin flujo"; // Fase isovolumétrica (todas las válvulas cerradas)
         }
 
-        if (oldAv && !this.avValvesOpen) {
-            System.out.println(">>> S1: 'lub' (Válvulas AV se cierran)");
+        // oldAv = estado anterior de la válvula,true si estaba abierta
+        // avValvesOpen = estado actual negado, false si ahora está cerrada
+        if (oldAv && !this.avValvesOpen) { // true && !false == true && true == las válvulas se cierran
+            System.out.println(">>> S1: 'lub' (Valvulas AV se cierran)");     // primer sonido cardíaco
         }
-        if (oldSl && !this.slValvesOpen) {
-            System.out.println(">>> S2: 'dub' (Válvulas Semilunares se cierran)");
+        if (oldSl && !this.slValvesOpen) {       // true && !false == true && true == las válvulas se cierran
+            System.out.println(">>> S2: 'dub' (Valvulas Semilunares se cierran)"); // segundo sonido cardíaco
         }
     }
 
+    /**
+     * Anuncia que algo cambió en el estado del corazón
+     *
+     * @param action
+     */
     private void notifyStateChange(String action) {
         String log = String.format("[T%d - %s] Aurículas: %s | Ventrículos: %s | AV: %s | SL: %s | Flujo: %s",
                 this.cycleCount,
@@ -566,37 +756,38 @@ public class HeartState {
         }
     }
 
+    /**
+     * Envía el snapshot con todo el estado actual al momento del envío
+     * Lock --> Garantiza que el snapshot sea consistente, que todos los campos pertenezcan al mismo instante
+     * Sin Lock --> Se comenzaría a leer un valor del estado y al momento de leer los demás, estos
+     * ya cambiaron, leyendo datos de distintos estados como si fueran del mismo estado
+     * El lock asegura que mientras se leen los campos ningún otro hilo los modifique
+     * En snapshot queda atómico: se ve todo el estado antes del cambio o después pero no a medias
+     */
     public HeartStateSnapshot getSnapshot() {
         lock.lock();
         try {
             return new HeartStateSnapshot(
-                cycleCount, "Snapshot inicial", atrialPressure, ventricularPressure, arterialPressure,
-                ventricularVolume, patologia == Patologia.ASISTOLIA ? 0.0 : ecgSignal,
-                atriaContracted, ventriclesContracted, avValvesOpen, slValvesOpen, flow, currentPhase,
-                status.name(), mode.name(), patologia.name(), manualPause
+                cycleCount,
+                    "Snapshot inicial",
+                    atrialPressure,
+                    ventricularPressure,
+                    arterialPressure,
+                    ventricularVolume,
+                    patologia == Patologia.ASISTOLIA ? 0.0 : ecgSignal,
+                    atriaContracted,
+                    ventriclesContracted,
+                    avValvesOpen,
+                    slValvesOpen,
+                    flow,
+                    currentPhase,
+                    status.name(),
+                    mode.name(),
+                    patologia.name(),
+                    manualPause
             );
         } finally {
             lock.unlock();
         }
     }
-
-    public record HeartStateSnapshot(
-        int cycleCount,
-        String action,
-        double atrialPressure,
-        double ventricularPressure,
-        double arterialPressure,
-        double ventricularVolume,
-        double ecgSignal,
-        boolean atriaContracted,
-        boolean ventriclesContracted,
-        boolean avValvesOpen,
-        boolean slValvesOpen,
-        String flow,
-        String phase,
-        String status,
-        String mode,
-        String patologia,
-        boolean manualPause
-    ) {}
 }

@@ -165,7 +165,14 @@ function App() {
     resumeAudio(); // IMPORTANTE: Reanudar audio en cada interacción
     let url = `http://localhost:8080/api/heart/command?action=${action}`;
     if (mode) url += `&mode=${mode}`;
-    fetch(url, { method: 'POST' }).catch(console.error);
+    
+    fetch(url, { method: 'POST' })
+      .then(() => {
+        if (action === 'SHOCK') {
+          setBpm(60);
+        }
+      })
+      .catch(console.error);
   };
 
   const handleExit = () => {
