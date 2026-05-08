@@ -16,6 +16,9 @@ public class VentricleTask implements Runnable {
         this.pacemaker = pacemaker;
     }
 
+    /**
+     * Inicia el hilo
+     */
     @PostConstruct
     public void start() {
         Thread thread = new Thread(this, "Ventricle-Thread");

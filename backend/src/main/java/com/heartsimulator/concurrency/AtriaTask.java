@@ -17,6 +17,9 @@ public class AtriaTask implements Runnable {
         this.pacemaker = pacemaker;
     }
 
+    /**
+     * Inicia el hilo
+     */
     @PostConstruct
     public void start() {
         Thread thread = new Thread(this, "Atria-Thread");

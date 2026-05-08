@@ -738,6 +738,7 @@ public class HeartState {
         
         System.out.println(log);
 
+        // Saca el snapshot
         if (this.onStateChange != null) {
             HeartStateSnapshot snapshot = new HeartStateSnapshot(
                 cycleCount, action, atrialPressure, ventricularPressure, arterialPressure,
@@ -745,10 +746,10 @@ public class HeartState {
                 atriaContracted, ventriclesContracted, avValvesOpen, slValvesOpen, flow, currentPhase,
                 status.name(), mode.name(), patologia.name(), manualPause
             );
-            this.onStateChange.accept(snapshot);
+            this.onStateChange.accept(snapshot);        // Se lo manda al consumer
         }
         
-        // En modo Paso a Paso, pausamos la simulación EXACTAMENTE DESPUÉS de emitir un evento.
+        // En modo Paso a Paso, pausamos la simulación EXACTAMENTE DESPUÉS de emitir un evento
         // Esto garantiza orden cronológico perfecto sin condiciones de carrera.
         if (mode == SimMode.STEP || mode == SimMode.PHASE) {
             this.status = SimStatus.PAUSE;
