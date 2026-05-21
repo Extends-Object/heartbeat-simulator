@@ -11,9 +11,25 @@ function App() {
   const [bpm, setBpm] = useState(60);
   const [isExited, setIsExited] = useState(false);
   
+  const [isMuted, setIsMuted] = useState(false);
+  const isMutedRef = useRef(false);
+
   const audioCtx = useRef(null);
   const lastPhase = useRef("");
   const flatlineOsc = useRef(null);
+
+  const toggleMute = () => {
+    const newMuted = !isMutedRef.current;
+    isMutedRef.current = newMuted;
+    setIsMuted(newMuted);
+    // Si hay flatline activo, silenciarlo/activarlo sin detenerlo
+    if (flatlineOsc.current && audioCtx.current) {
+      flatlineOsc.current.gain.gain.setValueAtTime(
+        newMuted ? 0 : 0.1,
+        audioCtx.current.currentTime
+      );
+    }
+  };
 
   // Función para inicializar/reanudar el audio tras interacción
   const resumeAudio = () => {
@@ -27,6 +43,7 @@ function App() {
 
   const playBeep = (freq, duration, volume = 0.3) => {
     try {
+      if (isMutedRef.current) return;
       const context = audioCtx.current;
       if (!context || context.state === 'suspended') return;
 
@@ -51,6 +68,7 @@ function App() {
 
   const playShockSound = () => {
     try {
+      if (isMutedRef.current) return;
       const context = audioCtx.current;
       if (!context || context.state === 'suspended') return;
       
@@ -117,12 +135,12 @@ function App() {
         
         osc.type = 'sine';
         osc.frequency.setValueAtTime(1000, context.currentTime);
-        gain.gain.setValueAtTime(0.1, context.currentTime);
-        
+        gain.gain.setValueAtTime(isMutedRef.current ? 0 : 0.1, context.currentTime);
+
         osc.connect(gain);
         gain.connect(context.destination);
         osc.start();
-        
+
         flatlineOsc.current = { osc, gain };
       }
     } else {
@@ -214,9 +232,45 @@ function App() {
 
   return (
     <div className={`app-container expanded ${isCritical ? 'critical-alert' : ''}`}>
-      <div className="header">
+      <div className="header" style={{ position: 'relative' }}>
         <h1>Simulador de Ciclo Cardíaco</h1>
         <p>Modelo Concurrente Sincronizado</p>
+        <button
+          onClick={toggleMute}
+          title={isMuted ? 'Activar sonido' : 'Silenciar'}
+          style={{
+            position: 'absolute',
+            top: '12px',
+            right: '16px',
+            background: 'rgba(255,255,255,0.12)',
+            border: '1px solid rgba(255,255,255,0.25)',
+            borderRadius: '8px',
+            cursor: 'pointer',
+            padding: '6px 8px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            transition: 'background 0.2s',
+          }}
+          onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.22)'}
+          onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.12)'}
+        >
+          {isMuted ? (
+            // Ícono volumen silenciado
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,100,100,0.95)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="rgba(255,100,100,0.2)"/>
+              <line x1="23" y1="9" x2="17" y2="15"/>
+              <line x1="17" y1="9" x2="23" y2="15"/>
+            </svg>
+          ) : (
+            // Ícono volumen activo
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.9)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="rgba(255,255,255,0.15)"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+          )}
+        </button>
       </div>
 
       {heartState && (
