@@ -1,6 +1,9 @@
-import React from 'react';
+import React, { memo } from 'react';
 
-const ControlPanel = ({ status, mode, manualPause, onCommand, onExit, onRestart, onPatologia, patologiaActual }) => {
+// memo: ControlPanel solo re-renderiza cuando alguno de sus props cambia de valor.
+// Como sus props son primitivos (strings, bools) y funciones estables (useCallback),
+// no se re-renderiza en cada latido del corazón sino solo en eventos de usuario.
+const ControlPanel = memo(({ status, mode, manualPause, onCommand, onExit, onRestart, onPatologia, patologiaActual }) => {
   return (
     <div className="control-panel glass-panel">
       <div className="control-row">
@@ -36,6 +39,7 @@ const ControlPanel = ({ status, mode, manualPause, onCommand, onExit, onRestart,
             <option value="NORMAL">Ritmo Sinusal (Normal)</option>
             <option value="FIB_AURICULAR">Fibrilación Auricular (FA)</option>
             <option value="FIB_VENTRICULAR">Fibrilación Ventricular (FV)</option>
+            <option value="TORSADES_DE_POINTES">Torsades de Pointes (TdP)</option>
             <option value="ESTENOSIS">Estenosis Aórtica</option>
             <option value="ASISTOLIA">Asistolia (Paro Cardíaco)</option>
           </select>
@@ -74,23 +78,29 @@ const ControlPanel = ({ status, mode, manualPause, onCommand, onExit, onRestart,
 
         {/* Acciones Generales */}
         <div className="action-controls">
-          <button
-            className="btn btn-shock"
-            onClick={() => onCommand('SHOCK')}
-            disabled={patologiaActual !== 'FIB_VENTRICULAR'}
-            style={{
-              backgroundColor: patologiaActual === 'FIB_VENTRICULAR' ? '#f1c40f' : '#333',
-              color: patologiaActual === 'FIB_VENTRICULAR' ? '#000' : '#666',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: patologiaActual === 'FIB_VENTRICULAR' ? 'pointer' : 'not-allowed',
-              fontWeight: 'bold',
-              boxShadow: patologiaActual === 'FIB_VENTRICULAR' ? '0 0 15px #f1c40f' : 'none',
-              transition: 'all 0.3s ease'
-            }}
-          >
-            ⚡ SHOCK
-          </button>
+          {(() => {
+            const shockActive = patologiaActual === 'FIB_VENTRICULAR' || patologiaActual === 'TORSADES_DE_POINTES';
+            const shockLabel = patologiaActual === 'TORSADES_DE_POINTES' ? '⚡ CARDIOVERSIÓN' : '⚡ SHOCK';
+            return (
+              <button
+                className="btn btn-shock"
+                onClick={() => onCommand('SHOCK')}
+                disabled={!shockActive}
+                style={{
+                  backgroundColor: shockActive ? '#f1c40f' : '#333',
+                  color: shockActive ? '#000' : '#666',
+                  border: 'none',
+                  borderRadius: '4px',
+                  cursor: shockActive ? 'pointer' : 'not-allowed',
+                  fontWeight: 'bold',
+                  boxShadow: shockActive ? '0 0 15px #f1c40f' : 'none',
+                  transition: 'all 0.3s ease'
+                }}
+              >
+                {shockLabel}
+              </button>
+            );
+          })()}
           <button
             className="btn btn-restart"
             onClick={onRestart}
@@ -106,6 +116,6 @@ const ControlPanel = ({ status, mode, manualPause, onCommand, onExit, onRestart,
       </div>
     </div>
   );
-};
+});
 
 export default ControlPanel;

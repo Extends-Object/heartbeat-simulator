@@ -3,13 +3,34 @@ import React from 'react';
 const HeartVisualizer = ({ state }) => {
   // Mapeamos el volumen ventricular (50 a 120 ml) a un porcentaje de llenado (0 a 100)
   const volumePercent = Math.max(0, Math.min(100, ((state.ventricularVolume - 50) / (120 - 50)) * 100));
-  
+
   // Calculamos la posición Y del nivel de llenado. (100% lleno = Y más bajo en SVG)
   // Los ventrículos están aproximadamente entre Y=180 y Y=350 (altura = 170).
   const liquidY = 350 - (volumePercent / 100) * 170;
 
+  // Torsades de Pointes: el ángulo de rotación del QRS viene en el snapshot.
+  // Lo usamos para variar visualmente el color de los ventrículos (rotación de tono)
+  // y aplicar una animación de sacudida que refleja la desincronización de las fibras.
+  const isTdP = state.patologia === 'TORSADES_DE_POINTES';
+  const tdpAngle = state.tdpRotationAngle || 0;
+  // Opacidad del fill ventricular oscila con el eje del QRS: [0.5, 1.0]
+  const tdpOpacity = isTdP ? 0.5 + Math.abs(Math.sin(tdpAngle)) * 0.5 : 1.0;
+  // Color del ventrículo izquierdo vira hacia naranja cuando las fibras se desincroniza
+  const leftVentricleColor = isTdP
+    ? `rgba(255, ${Math.round(75 + Math.abs(Math.sin(tdpAngle)) * 80)}, 42, ${tdpOpacity})`
+    : '#ff2a2a';
+
   return (
-    <div className="heart-container glass-panel" style={{height: 'auto', padding: '20px'}}>
+    <div
+      className="heart-container glass-panel"
+      style={{
+        height: 'auto',
+        padding: '20px',
+        // Borde pulsante ambar cuando TdP está activa como alerta visual
+        boxShadow: isTdP ? '0 0 20px 4px rgba(241, 196, 15, 0.6)' : undefined,
+        transition: 'box-shadow 0.4s ease'
+      }}
+    >
       <svg viewBox="0 0 400 400" className="anatomical-heart" style={{width: '100%', height: '350px'}}>
         <defs>
           <clipPath id="ventricleClip">
@@ -65,9 +86,9 @@ const HeartVisualizer = ({ state }) => {
         <path d="M330 180 C 370 250, 280 360, 210 360 L 210 180 Z" fill="#0b0c10" stroke="#444" strokeWidth="2" />
 
         {/* Llenado dinámico (ClipPath del Volumen) */}
-        <g clipPath="url(#ventricleClip)" className={`anatomical-chamber ${state.ventriclesContracted ? 'contracted-ventricle' : ''}`}>
-          <path d="M70 180 C 30 250, 120 360, 190 360 L 190 180 Z" fill="#3a5a9a" style={{transformOrigin: '140px 250px'}} />
-          <path d="M330 180 C 370 250, 280 360, 210 360 L 210 180 Z" fill="#ff2a2a" style={{transformOrigin: '260px 250px'}} />
+        <g clipPath="url(#ventricleClip)" className={`anatomical-chamber ${state.ventriclesContracted ? 'contracted-ventricle' : ''} ${isTdP ? 'tdp-shake' : ''}`}>
+          <path d="M70 180 C 30 250, 120 360, 190 360 L 190 180 Z" fill="#3a5a9a" style={{transformOrigin: '140px 250px', opacity: tdpOpacity}} />
+          <path d="M330 180 C 370 250, 280 360, 210 360 L 210 180 Z" fill={leftVentricleColor} style={{transformOrigin: '260px 250px'}} />
         </g>
 
         {/* --- Válvulas --- */}

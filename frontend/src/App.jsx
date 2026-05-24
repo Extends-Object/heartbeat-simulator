@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import HeartVisualizer from './components/HeartVisualizer';
 import MetricsPanel from './components/MetricsPanel';
 import LogViewer from './components/LogViewer';
@@ -17,6 +17,11 @@ function App() {
   const audioCtx = useRef(null);
   const lastPhase = useRef("");
   const flatlineOsc = useRef(null);
+
+  // Buffer de logs: los eventos SSE se acumulan aquí sin disparar re-renders.
+  // Un intervalo independiente vuelca el buffer al estado de React a ~10fps,
+  // reduciendo de ~18 re-renders/segundo a máximo 10 para ChartsPanel y LogViewer.
+  const logsBufferRef = useRef([]);
 
   const toggleMute = () => {
     const newMuted = !isMutedRef.current;
@@ -94,9 +99,11 @@ function App() {
 
     eventSource.addEventListener('heartbeat', (event) => {
       const data = JSON.parse(event.data);
-      console.log("Heartbeat State:", { status: data.status, mode: data.mode, patologia: data.patologia });
+
+      // Actualizar el estado del corazón: necesario a alta frecuencia para
+      // que HeartVisualizer y MetricsPanel reflejen la animación en tiempo real.
       setHeartState(data);
-      
+
       // Sonidos de eventos especiales (Shock)
       if (data.action && data.action.includes("DESCarga")) {
         playShockSound();
@@ -104,16 +111,16 @@ function App() {
 
       // Sonido de monitor clínico sincronizado
       if (data.status === 'PLAY' && data.phase !== lastPhase.current) {
-        if (data.phase === "Contracción Isovolumétrica") playBeep(950, 0.1, 0.2); 
-        if (data.phase === "Relajación Isovolumétrica") playBeep(1100, 0.08, 0.15); 
+        if (data.phase === "Contracción Isovolumétrica") playBeep(950, 0.1, 0.2);
+        if (data.phase === "Relajación Isovolumétrica") playBeep(1100, 0.08, 0.15);
         lastPhase.current = data.phase;
       }
 
-      setLogs((prevLogs) => {
-        const newLogs = [...prevLogs, data];
-        if (newLogs.length > 100) return newLogs.slice(newLogs.length - 100);
-        return newLogs;
-      });
+      // Acumular en buffer sin disparar re-render.
+      // El intervalo de throttle vuelca esto al estado cada 100ms (~10fps).
+      const buf = logsBufferRef.current;
+      buf.push(data);
+      if (buf.length > 100) buf.splice(0, buf.length - 100);
     });
 
     eventSource.onerror = (error) => {
@@ -121,6 +128,18 @@ function App() {
     };
 
     return () => eventSource.close();
+  }, []);
+
+  // Throttle de logs: vuelca el buffer al estado de React a ~10fps.
+  // ChartsPanel y LogViewer solo re-renderizan cuando este intervalo dispara,
+  // no en cada evento SSE. Reduce re-renders de ~18/s a máximo 10/s.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (logsBufferRef.current.length > 0) {
+        setLogs([...logsBufferRef.current]);
+      }
+    }, 100);
+    return () => clearInterval(interval);
   }, []);
 
   // Sonido de Asistolia (Flatline)
@@ -173,50 +192,48 @@ function App() {
     return () => clearInterval(alarmInterval);
   }, [heartState?.patologia, heartState?.status]);
 
-  const handleBpmChange = (e) => {
+  const handleBpmChange = useCallback((e) => {
     const newBpm = e.target.value;
     setBpm(newBpm);
     fetch(`http://localhost:8080/api/heart/bpm?bpm=${newBpm}`, { method: 'POST' });
-  };
+  }, []);
 
-  const handleCommand = (action, mode) => {
-    resumeAudio(); // IMPORTANTE: Reanudar audio en cada interacción
+  const handleCommand = useCallback((action, mode) => {
+    resumeAudio();
     let url = `http://localhost:8080/api/heart/command?action=${action}`;
     if (mode) url += `&mode=${mode}`;
-    
     fetch(url, { method: 'POST' })
       .then(() => {
-        if (action === 'SHOCK') {
-          setBpm(60);
-        }
+        if (action === 'SHOCK') setBpm(60);
       })
       .catch(console.error);
-  };
+  }, []);
 
-  const handleExit = () => {
+  const handleExit = useCallback(() => {
     handleCommand('STOP');
     setIsExited(true);
-  };
+  }, [handleCommand]);
 
-  const handleRestart = () => {
+  const handleRestart = useCallback(() => {
+    logsBufferRef.current = [];
     setLogs([]);
     handleCommand('STOP');
-    setTimeout(() => {
-      handleCommand('PLAY');
-    }, 200);
-  };
+    setTimeout(() => handleCommand('PLAY'), 200);
+  }, [handleCommand]);
 
-  const handlePatologia = (tipo) => {
+  const handlePatologia = useCallback((tipo) => {
     fetch(`http://localhost:8080/api/heart/patologia?tipo=${tipo}`, { method: 'POST' })
       .then(() => {
         if (tipo === 'FIB_VENTRICULAR') setBpm(200);
         else if (tipo === 'FIB_AURICULAR') setBpm(120);
+        else if (tipo === 'TORSADES_DE_POINTES') setBpm(220);
         else if (tipo === 'NORMAL') setBpm(60);
       })
       .catch(console.error);
-  };
+  }, []);
 
   const isCritical = heartState && (heartState.patologia === 'FIB_VENTRICULAR' || heartState.patologia === 'ASISTOLIA');
+  const isTdP = heartState && heartState.patologia === 'TORSADES_DE_POINTES';
 
   if (isExited) {
     return (
@@ -288,6 +305,14 @@ function App() {
         </div>
       )}
 
+      {isTdP && (
+        <div className="tdp-banner">
+          ⚠️ TORSADES DE POINTES — Fibras de Purkinje desincronizadas &nbsp;|&nbsp;
+          Taquicardia ventricular polimórfica ~220 lpm &nbsp;|&nbsp;
+          Riesgo de degeneración a FV &nbsp;·&nbsp; Aplicar ⚡ CARDIOVERSIÓN para interrumpir
+        </div>
+      )}
+
       <div className="visualizer-column">
         {heartState ? (
           <HeartVisualizer state={heartState} />
@@ -300,8 +325,8 @@ function App() {
         <div className="controls glass-panel" style={{marginTop: '10px'}}>
           <label style={{ fontWeight: 'bold' }}>Frecuencia (BPM): {bpm}</label>
           <input 
-            type="range" 
-            min="30" max="180" 
+            type="range"
+            min="30" max="250"
             value={bpm} 
             onChange={handleBpmChange} 
             disabled={heartState && heartState.mode !== 'CONTINUOUS'}

@@ -70,6 +70,11 @@ public class HeartState {
     private int cycleCount = 0;
     private String currentPhase = "Diástole";
 
+    // Torsades de Pointes: ángulo de rotación del eje del QRS (radianes)
+    // PurkinjeTask lo actualiza en cada ciclo; los cases de TdP lo usan para
+    // calcular la amplitud sinusoidal del ECG que da la firma característica de TdP
+    private double tdpRotationAngle = 0.0;
+
 
     /**
      * Para emitir cambios de estado del corazón
@@ -167,6 +172,22 @@ public class HeartState {
         return patologia;
     }
 
+    /**
+     * Getter/Setter del ángulo de rotación del QRS para Torsades de Pointes
+     * PurkinjeTask lo actualiza; HeartState lo usa para calcular el ECG en los cases de TdP
+     */
+    public double getTdpRotationAngle() {
+        lock.lock();
+        try { return tdpRotationAngle; }
+        finally { lock.unlock(); }
+    }
+
+    public void setTdpRotationAngle(double angle) {
+        lock.lock();
+        try { this.tdpRotationAngle = angle; }
+        finally { lock.unlock(); }
+    }
+
 
     /**
      * Simula la desfibrilación, comportamiento que depende del estado del corazón
@@ -181,6 +202,13 @@ public class HeartState {
                 this.arterialPressure = 80.0;
                 this.ventricularPressure = 10.0;
                 notifyStateChange("⚡ DESCarga Electrica (Desfibrilacion Exitosa)");
+            } else if (this.patologia == Patologia.TORSADES_DE_POINTES) {
+                // La cardioversión eléctrica sincronizada interrumpe la TdP
+                this.patologia = Patologia.NORMAL;
+                this.arterialPressure = 80.0;
+                this.ventricularPressure = 10.0;
+                this.tdpRotationAngle = 0.0;
+                notifyStateChange("⚡ Cardioversión Sincronizada (TdP interrumpida)");
             } else {
                 notifyStateChange("⚡ DESCarga Electrica (Innecesaria)");
             }
@@ -381,12 +409,25 @@ public class HeartState {
                     this.arterialPressure = 0.0;
                     this.ecgSignal = 0.0;
                     break;
+
+                case TORSADES_DE_POINTES:
+                    // En TdP la actividad auricular es aplastada por la taquicardia ventricular.
+                    // La amplitud del ECG rota sinusoidalmente (firma de TdP).
+                    // En TdP no hay onda P visible (actividad auricular aplastada).
+                    this.atriaContracted = false;
+                    this.atrialPressure = 4.0 + (Math.random() * 2.0);
+                    this.ventricularPressure = 10.0;
+                    this.arterialPressure = Math.max(40.0, this.arterialPressure);
+                    // Línea isoeléctrica breve con mínimo ruido (entre complejos QRS)
+                    this.ecgSignal = (Math.random() * 0.15) - 0.07;
+                    break;
             }
 
             evaluateRules();
             notifyStateChange("Despolarización auricular (Sístole Auricular)");
-            
-            if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR) {
+
+            if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR
+                    && patologia != Patologia.TORSADES_DE_POINTES) {
                 this.ecgSignal = 0.0;
             }
         } finally {
@@ -454,12 +495,24 @@ public class HeartState {
                     this.arterialPressure = 0.0;
                     this.ecgSignal = 0.0;
                     break;
+
+                case TORSADES_DE_POINTES:
+                    // Pico del QRS rotatorio: la amplitud varía con sin(ángulo),
+                    // produciendo la apariencia de "giro" del complejo QRS en el ECG.
+                    // Amplitud 1.8 mV para que la rotación sea claramente visible en el gráfico.
+                    double tdpPeak = Math.sin(this.tdpRotationAngle);
+                    this.atrialPressure = 4.0 + Math.random() * 3.0;
+                    this.ventricularPressure = 60.0 + Math.abs(tdpPeak) * 60.0;
+                    this.arterialPressure = Math.max(40.0, this.arterialPressure);
+                    this.ecgSignal = tdpPeak * 1.8; // rota entre -1.8 y +1.8 mV
+                    break;
             }
-            
+
             evaluateRules();
             notifyStateChange("Contracción isovolumétrica ventricular");
-            
-            if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR) {
+
+            if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR
+                    && patologia != Patologia.TORSADES_DE_POINTES) {
                 this.ecgSignal = -0.3; 
             }
         } finally {
@@ -508,12 +561,23 @@ public class HeartState {
                     this.ventricularPressure = 0.0;
                     this.arterialPressure = 0.0;
                     break;
+
+                case TORSADES_DE_POINTES:
+                    // Eyección ineficiente: múltiples focos de Purkinje desincronizados
+                    // impiden una contracción coordinada. La presión arterial cae progresivamente.
+                    this.atrialPressure = 4.0 + Math.random() * 2.0;
+                    this.ventricularPressure = 50.0 + Math.abs(Math.sin(this.tdpRotationAngle)) * 50.0;
+                    this.arterialPressure = Math.max(40.0, this.arterialPressure - 2.0); // cae gradualmente
+                    this.ventricularVolume = 80.0 + Math.random() * 30.0; // vaciado parcial e irregular
+                    this.ecgSignal = Math.sin(this.tdpRotationAngle) * 0.8;
+                    break;
             }
-            
+
             evaluateRules();
             notifyStateChange("Eyección ventricular");
-            
-            if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR) {
+
+            if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR
+                    && patologia != Patologia.TORSADES_DE_POINTES) {
                 this.ecgSignal = 0.0; 
             }
         } finally {
@@ -557,12 +621,22 @@ public class HeartState {
                     this.arterialPressure = 0.0;
                     this.ecgSignal = 0.0;
                     break;
+
+                case TORSADES_DE_POINTES:
+                    // Relajación rápida (taquicardia 200-250 lpm) con QT prolongado característico.
+                    // La onda T está "englobada" en el siguiente QRS por la alta frecuencia.
+                    this.atrialPressure = 4.0;
+                    this.ventricularPressure = 8.0 + Math.random() * 5.0;
+                    this.arterialPressure = Math.max(40.0, this.arterialPressure);
+                    this.ecgSignal = Math.sin(this.tdpRotationAngle) * 0.5; // onda T rotada
+                    break;
             }
-            
+
             evaluateRules();
             notifyStateChange("Relajación isovolumétrica");
-            
-            if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR) {
+
+            if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR
+                    && patologia != Patologia.TORSADES_DE_POINTES) {
                 this.ecgSignal = 0.0;
             }
         } finally {
@@ -606,8 +680,18 @@ public class HeartState {
                     this.arterialPressure = 0.0;
                     this.ecgSignal = 0.0;
                     break;
+
+                case TORSADES_DE_POINTES:
+                    // Diástole muy corta por la taquicardia (200-250 lpm).
+                    // Llenado ventricular incompleto → volumen telediastólico reducido.
+                    this.atrialPressure = 4.0 + Math.random() * 2.0;
+                    this.ventricularPressure = 2.0;
+                    this.arterialPressure = Math.max(40.0, this.arterialPressure);
+                    this.ventricularVolume = 90.0 + Math.random() * 20.0; // llenado parcial
+                    this.ecgSignal = (Math.random() * 0.2) - 0.1; // línea isoeléctrica con ruido
+                    break;
             }
-            
+
             evaluateRules();
             notifyStateChange("Reinicio del ciclo (Diástole)");
         } finally {
@@ -683,6 +767,19 @@ public class HeartState {
         }
     }
 
+    /**
+     * Retorna el contador de ciclos actual (usado por Pacemaker para modelar
+     * el patrón corto-largo-corto de inicio de Torsades de Pointes)
+     */
+    public int getCycleCount() {
+        lock.lock();
+        try {
+            return this.cycleCount;
+        } finally {
+            lock.unlock();
+        }
+    }
+
 
     /**
      * A partir de las presiones actuales, deduce automáticamente el estado de las válvulas,
@@ -744,7 +841,7 @@ public class HeartState {
                 cycleCount, action, atrialPressure, ventricularPressure, arterialPressure,
                 ventricularVolume, patologia == Patologia.ASISTOLIA ? 0.0 : ecgSignal,
                 atriaContracted, ventriclesContracted, avValvesOpen, slValvesOpen, flow, currentPhase,
-                status.name(), mode.name(), patologia.name(), manualPause
+                status.name(), mode.name(), patologia.name(), manualPause, tdpRotationAngle
             );
             this.onStateChange.accept(snapshot);        // Se lo manda al consumer
         }
@@ -785,7 +882,8 @@ public class HeartState {
                     status.name(),
                     mode.name(),
                     patologia.name(),
-                    manualPause
+                    manualPause,
+                    tdpRotationAngle
             );
         } finally {
             lock.unlock();

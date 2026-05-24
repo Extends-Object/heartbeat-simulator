@@ -498,3 +498,42 @@ input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 4px; cur
   transform: scale(1.1);
   box-shadow: 0 0 25px #f39c12 !important;
 }
+
+/* ── Torsades de Pointes — animación de desincronización ventricular ─────── */
+/* Las fibras de Purkinje desincronizadas producen contracciones erráticas.   */
+/* La sacudida lateral modela el frente de onda que "rota" de foco en foco.   */
+@keyframes tdpShake {
+  0%   { transform: translateX(0px) rotate(0deg); }
+  15%  { transform: translateX(-3px) rotate(-0.5deg); }
+  30%  { transform: translateX(3px) rotate(0.5deg); }
+  45%  { transform: translateX(-2px) rotate(-0.3deg); }
+  60%  { transform: translateX(2px) rotate(0.3deg); }
+  75%  { transform: translateX(-1px) rotate(-0.1deg); }
+  90%  { transform: translateX(1px) rotate(0.1deg); }
+  100% { transform: translateX(0px) rotate(0deg); }
+}
+
+.anatomical-chamber.tdp-shake {
+  animation: tdpShake 0.35s ease-in-out infinite;
+}
+
+/* Banner de alerta TdP */
+.tdp-banner {
+  background: linear-gradient(90deg, #7d3c00, #c0820a, #7d3c00);
+  color: #fff;
+  font-weight: bold;
+  font-size: 0.85rem;
+  text-align: center;
+  padding: 8px 16px;
+  border-radius: 6px;
+  margin-bottom: 10px;
+  border: 1px solid #f1c40f;
+  animation: tdpBannerPulse 1.2s ease-in-out infinite;
+  letter-spacing: 0.04em;
+}
+
+@keyframes tdpBannerPulse {
+  0%   { box-shadow: 0 0 6px #f1c40f88; }
+  50%  { box-shadow: 0 0 18px #f1c40fcc; }
+  100% { box-shadow: 0 0 6px #f1c40f88; }
+}

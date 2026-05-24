@@ -17,5 +17,6 @@ public record HeartStateSnapshot(
         String status,
         String mode,
         String patologia,
-        boolean manualPause
+        boolean manualPause,
+        double tdpRotationAngle
 ) {}

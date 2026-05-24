@@ -107,6 +107,8 @@ public class HeartController {
                 pacemaker.setBpm(120);              // Taquicardia irregular
             } else if (pat == Patologia.NORMAL) {
                 pacemaker.setBpm(60);               // Volver a un ritmo normal por defecto
+            } else if (pat == Patologia.TORSADES_DE_POINTES) {
+                pacemaker.setBpm(220);              // Taquicardia ventricular 200-250 lpm
             }
         } catch (IllegalArgumentException e) {
             // Ignorar tipo inválido
@@ -143,6 +145,7 @@ public class HeartController {
             case "SHOCK":
                 heartState.shock();     // Desfibrila y resetea el BPM a 60
                 pacemaker.setBpm(60);
+                heartState.setTdpRotationAngle(0.0); // Resetear rotación de TdP si aplica
                 break;
         }
     }

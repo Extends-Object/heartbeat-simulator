@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { memo } from 'react';
 
-const MetricsPanel = ({ state }) => {
+// memo: MetricsPanel solo re-renderiza cuando alguna métrica cambia de valor real,
+// no en cada re-render del padre causado por otros eventos.
+const MetricsPanel = memo(({ state }) => {
   if (!state) return null;
 
   return (
@@ -31,6 +33,6 @@ const MetricsPanel = ({ state }) => {
       </div>
     </div>
   );
-};
+});
 
 export default MetricsPanel;

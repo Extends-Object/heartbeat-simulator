@@ -20,7 +20,7 @@ const ChartsPanel = ({ data }) => {
           <LineChart data={data} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#333" />
             <XAxis stroke="#888" tick={false} />
-            <YAxis stroke="#888" domain={[-1, 2]} />
+            <YAxis stroke="#888" domain={[-2, 2]} />
             <Tooltip contentStyle={{ backgroundColor: '#111', border: '1px solid #333' }} />
             <Line type="monotone" dataKey="ecgSignal" stroke="#39ff14" dot={false} strokeWidth={2} isAnimationActive={false} />
           </LineChart>

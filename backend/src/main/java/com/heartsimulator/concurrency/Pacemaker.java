@@ -94,6 +94,33 @@ public class Pacemaker implements Runnable {
                 }
 
                 /**
+                 * Torsades de Pointes — patrón corto-largo-corto de R-R
+                 *
+                 * La TdP clínicamente se inicia con:
+                 *   1. Una extrasístole ventricular (R-R muy corto, ~180 ms)
+                 *   2. Una pausa compensatoria (R-R largo, ~600 ms) que prolonga el QT
+                 *   3. Otra extrasístole que "cae" sobre la onda T vulnerable → dispara la TdP
+                 * Luego la taquicardia se sostiene a 200-250 lpm con R-R irregulares.
+                 *
+                 * cycleDurationMs base viene del BPM seteado en HeartController (~220 lpm → ~273 ms).
+                 * Se añade jitter aleatorio de ±50 ms para modelar la irregularidad de R-R.
+                 */
+                if (pat == Patologia.TORSADES_DE_POINTES) {
+                    int cyclesSoFar = heartState.getCycleCount();
+                    if (cyclesSoFar % 20 == 1) {
+                        // Extrasístole: ciclo muy corto
+                        cycleDurationMs = 180;
+                    } else if (cyclesSoFar % 20 == 2) {
+                        // Pausa compensatoria: ciclo largo (prolonga QT)
+                        cycleDurationMs = 600;
+                    } else {
+                        // Taquicardia sostenida con R-R irregular (~220 lpm ± jitter)
+                        cycleDurationMs = cycleDurationMs + (int)(Math.random() * 100) - 50;
+                        cycleDurationMs = Math.max(220, cycleDurationMs); // piso de seguridad
+                    }
+                }
+
+                /**
                  * Si arranca un nuevo ciclo, incrementa el contador y setea la diástole
                  */
                 // Empezamos un nuevo ciclo (Nodo SA se despolariza)
