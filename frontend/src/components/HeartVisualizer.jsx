@@ -19,18 +19,18 @@ const HeartVisualizer = ({ state, bpm }) => {
   // Texto de estado superpuesto sobre cada ventrículo
   const getRightVentricleLabel = () => {
     if (isFV || isTdP) return 'Caótico';
-    if (isAsistolia)   return 'Sin actividad';
-    if (isEstenosis)   return 'Sobrecarga';
+    if (isAsistolia)   return 'Inactivo';
+    if (isEstenosis)   return 'Sobrecargado';
     if (isFA)          return 'Irregular';
-    return null;
+    return 'Normal';
   };
 
   const getLeftVentricleLabel = () => {
-    if (isFV || isTdP) return 'Ineficiente';
-    if (isAsistolia)   return 'Sin actividad';
+    if (isFV || isTdP) return 'Caótico';
+    if (isAsistolia)   return 'Inactivo';
     if (isEstenosis)   return 'Hipertrófico';
     if (isFA)          return 'Irregular';
-    return null;
+    return 'Normal';
   };
 
   const rightLabel = getRightVentricleLabel();

@@ -410,16 +410,18 @@ public class HeartState {
                     this.ecgSignal = 0.0;
                     break;
 
-                case TORSADES_DE_POINTES:
-                    // En TdP la actividad auricular es aplastada por la taquicardia ventricular.
+                case TORSADES_DE_POINTES: {
+                    // k=1 de 5 puntos sobre una sinewave: sin(72°) = 0.951
+                    // env cambia entre ciclos → amplitud/dirección varían (torsión del eje)
+                    double env = Math.sin(this.tdpRotationAngle);
                     this.atriaContracted = false;
-                    this.atrialPressure = 4.0 + (Math.random() * 2.0);
-                    this.ventricularPressure = 5.0 + Math.random() * 15.0;  // caótica, baja
-                    this.arterialPressure = 33.0 + Math.random() * 12.0;   // colapso inmediato ~35 mmHg
-                    this.ventricularVolume = 89.0 + Math.random() * 7.0;   // jitter tight, sin llenado real
-                    // Línea isoeléctrica limpia entre complejos QRS
-                    this.ecgSignal = (Math.random() * 0.04) - 0.02;
+                    this.atrialPressure = 4.0 + Math.random() * 2.0;
+                    this.ventricularPressure = 8.0 + Math.random() * 12.0;
+                    this.arterialPressure = 42.0 + Math.random() * 10.0;
+                    this.ventricularVolume = 110.0 + Math.random() * 15.0;  // llenando: 110-125 ml
+                    this.ecgSignal = env * 1.9;   // sin(72°) × escala — ascendente
                     break;
+                }
             }
 
             evaluateRules();
@@ -495,20 +497,17 @@ public class HeartState {
                     this.ecgSignal = 0.0;
                     break;
 
-                case TORSADES_DE_POINTES:
-                    // QRS polimorfo: amplitud sinusoidal (torsión del eje) + ruido aleatorio
-                    // → ni la dirección ni la altura son constantes latido a latido.
-                    double tdpSin  = Math.sin(this.tdpRotationAngle);
-                    double tdpNoise = (Math.random() * 0.5) - 0.25; // ±0.25 componente irregular
-                    double tdpPeak = tdpSin + tdpNoise;
-                    // Clamp a [-2, 2] para no salir del eje Y del gráfico
-                    tdpPeak = Math.max(-1.0, Math.min(1.0, tdpPeak));
+                case TORSADES_DE_POINTES: {
+                    // k=2 de 5 puntos sobre sinewave: sin(144°) = 0.588 — post-pico, descendiendo
+                    double env = Math.sin(this.tdpRotationAngle);
                     this.atrialPressure = 4.0 + Math.random() * 3.0;
-                    this.ventricularPressure = 15.0 + Math.random() * 30.0; // caótica, 15-45 mmHg
-                    this.arterialPressure = 33.0 + Math.random() * 12.0;   // colapso inmediato
-                    this.ventricularVolume = 88.0 + Math.random() * 8.0;   // mínima variación
-                    this.ecgSignal = tdpPeak * 2.0; // rota entre -2 y +2 mV con irregularidad
+                    // Pico de presión ventricular correlacionado con |env|
+                    this.ventricularPressure = 15.0 + Math.abs(env) * 95.0 + Math.random() * 10.0;
+                    this.arterialPressure = 45.0 + Math.abs(env) * 20.0 + Math.random() * 8.0;
+                    this.ventricularVolume = 105.0 + Math.random() * 15.0;
+                    this.ecgSignal = env * 1.18;  // sin(144°) × escala
                     break;
+                }
             }
 
             evaluateRules();
@@ -569,15 +568,16 @@ public class HeartState {
                     this.arterialPressure = 0.0;
                     break;
 
-                case TORSADES_DE_POINTES:
-                    // Eyección ineficiente: contracción desincronizada, sin gasto cardíaco efectivo.
+                case TORSADES_DE_POINTES: {
+                    // k=3 de 5 puntos sobre sinewave: sin(216°) = -0.588 — cruzó el cero, lado negativo
+                    double env = Math.sin(this.tdpRotationAngle);
                     this.atrialPressure = 4.0 + Math.random() * 2.0;
-                    this.ventricularPressure = 10.0 + Math.random() * 30.0; // caótica, sin picos
-                    this.arterialPressure = 33.0 + Math.random() * 12.0;   // plana, colapsada
-                    this.ventricularVolume = 87.0 + Math.random() * 9.0;   // mínima eyección (jitter)
-                    // Retorno inmediato a isoeléctrica (sin T wave a 220 BPM)
-                    this.ecgSignal = (Math.random() * 0.06) - 0.03;
+                    this.ventricularPressure = 60.0 + Math.abs(env) * 40.0 + Math.random() * 10.0;
+                    this.arterialPressure = 50.0 + Math.abs(env) * 15.0 + Math.random() * 8.0;
+                    this.ventricularVolume = 80.0 + Math.random() * 15.0;   // eyectando: 80-95 ml
+                    this.ecgSignal = -env * 1.18; // sin(216°) × escala — negativo
                     break;
+                }
             }
 
             evaluateRules();
@@ -634,14 +634,16 @@ public class HeartState {
                     this.ecgSignal = 0.0;
                     break;
 
-                case TORSADES_DE_POINTES:
-                    // Relajación mínima a 220 BPM: no hay tiempo real para relajarse.
+                case TORSADES_DE_POINTES: {
+                    // k=4 de 5 puntos sobre sinewave: sin(288°) = -0.951 — valle negativo (mínimo)
+                    double env = Math.sin(this.tdpRotationAngle);
                     this.atrialPressure = 4.0;
-                    this.ventricularPressure = 5.0 + Math.random() * 10.0;  // muy baja, caótica
-                    this.arterialPressure = 34.0 + Math.random() * 10.0;    // plana, colapsada
-                    this.ventricularVolume = 90.0 + Math.random() * 6.0;    // jitter tight
-                    this.ecgSignal = (Math.random() * 0.06) - 0.03;         // isoeléctrica
+                    this.ventricularPressure = 8.0 + Math.random() * 12.0;
+                    this.arterialPressure = 42.0 + Math.random() * 10.0;
+                    this.ventricularVolume = 68.0 + Math.random() * 12.0;   // 68-80 ml — mínimo
+                    this.ecgSignal = -env * 1.9;  // sin(288°) × escala — mínimo negativo
                     break;
+                }
             }
 
             evaluateRules();
@@ -693,15 +695,17 @@ public class HeartState {
                     this.ecgSignal = 0.0;
                     break;
 
-                case TORSADES_DE_POINTES:
-                    // Diástole casi inexistente a 220 BPM: no hay tiempo de llenado real.
-                    // El volumen prácticamente no varía entre sístole y diástole → jitter plano.
+                case TORSADES_DE_POINTES: {
+                    // k=0 de 5 puntos sobre sinewave: sin(0°) = 0 — baseline, inicio del ciclo
+                    // El paso de -1.9 (valle) de vuelta a 0 forma el flanco ascendente en el gráfico
+                    double env = Math.sin(this.tdpRotationAngle);
                     this.atrialPressure = 4.0 + Math.random() * 2.0;
-                    this.ventricularPressure = 3.0 + Math.random() * 8.0;  // caótica, baja
-                    this.arterialPressure = 34.0 + Math.random() * 10.0;   // plana, colapsada
-                    this.ventricularVolume = 89.0 + Math.random() * 8.0;   // jitter tight, sin llenado
-                    this.ecgSignal = (Math.random() * 0.04) - 0.02;        // isoeléctrica limpia
+                    this.ventricularPressure = 3.0 + Math.random() * 8.0;
+                    this.arterialPressure = 40.0 + Math.random() * 10.0;
+                    this.ventricularVolume = 90.0 + Math.random() * 15.0;   // rellenando: 90-105 ml
+                    this.ecgSignal = 0.0;  // sin(0°) = 0 — cruce de baseline
                     break;
+                }
             }
 
             evaluateRules();
