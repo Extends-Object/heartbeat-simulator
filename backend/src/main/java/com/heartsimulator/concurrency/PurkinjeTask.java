@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
 import java.util.concurrent.Semaphore;
+import com.heartsimulator.concurrency.Pacemaker;
 
 /**
  * PurkinjeTask — coordinador del sistema de conducción ventricular para TdP.
@@ -36,11 +37,12 @@ public class PurkinjeTask implements Runnable {
     private final Semaphore depolarizationToken = new Semaphore(1);
 
     private final HeartState heartState;
+    private final Pacemaker pacemaker;
 
     // Incremento de ángulo por ciclo (radianes).
-    // 2π / ~12 ciclos ≈ 0.52 rad → la amplitud completa un giro en ~12 latidos,
-    // dentro del rango clínico de 5-20 latidos de TdP.
-    private static final double ANGLE_INCREMENT = Math.PI / 6.0;
+    // 2π / ~8 ciclos = 0.785 rad → la amplitud completa un giro en ~8 latidos,
+    // haciendo la "torsión del eje" claramente visible en el ECG.
+    private static final double ANGLE_INCREMENT = Math.PI / 4.0;
 
     // Número de ciclos de TdP antes de resolver (sorteado al inicio de cada episodio)
     private int maxTdpCycles = 10;
@@ -49,8 +51,9 @@ public class PurkinjeTask implements Runnable {
     // Probabilidad de degeneración a FV (vs. terminación espontánea)
     private static final double FV_DEGENERATION_PROBABILITY = 0.45;
 
-    public PurkinjeTask(HeartState heartState) {
+    public PurkinjeTask(HeartState heartState, Pacemaker pacemaker) {
         this.heartState = heartState;
+        this.pacemaker = pacemaker;
     }
 
     @PostConstruct
@@ -93,6 +96,9 @@ public class PurkinjeTask implements Runnable {
                 // Primer ciclo del episodio: sortear duración (5-20 latidos)
                 if (currentTdpCycle == 0) {
                     maxTdpCycles = 5 + (int)(Math.random() * 16); // [5, 20]
+                    // Iniciar el ángulo en π/3 para que el primer QRS ya tenga
+                    // amplitud visible (sin(π/3)≈0.87) en vez de comenzar plano en 0
+                    heartState.setTdpRotationAngle(Math.PI / 3.0);
                     System.out.printf("[PurkinjeTask] Episodio de TdP iniciado. Duración sorteada: %d ciclos.%n", maxTdpCycles);
                 }
 
@@ -132,10 +138,12 @@ public class PurkinjeTask implements Runnable {
         if (Math.random() < FV_DEGENERATION_PROBABILITY) {
             System.out.println("[PurkinjeTask] TdP degenera en Fibrilación Ventricular.");
             heartState.setPatologia(Patologia.FIB_VENTRICULAR);
+            pacemaker.setBpm(200); // FV → taquicardia rápida
         } else {
             System.out.println("[PurkinjeTask] TdP termina espontáneamente → ritmo sinusal.");
             heartState.setPatologia(Patologia.NORMAL);
             heartState.setTdpRotationAngle(0.0);
+            pacemaker.setBpm(60); // Restaurar frecuencia sinusal normal
         }
     }
 }

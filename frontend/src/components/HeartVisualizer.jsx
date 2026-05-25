@@ -1,24 +1,56 @@
 import React from 'react';
 
-const HeartVisualizer = ({ state }) => {
-  // Mapeamos el volumen ventricular (50 a 120 ml) a un porcentaje de llenado (0 a 100)
+const HeartVisualizer = ({ state, bpm }) => {
   const volumePercent = Math.max(0, Math.min(100, ((state.ventricularVolume - 50) / (120 - 50)) * 100));
-
-  // Calculamos la posición Y del nivel de llenado. (100% lleno = Y más bajo en SVG)
-  // Los ventrículos están aproximadamente entre Y=180 y Y=350 (altura = 170).
   const liquidY = 350 - (volumePercent / 100) * 170;
 
-  // Torsades de Pointes: el ángulo de rotación del QRS viene en el snapshot.
-  // Lo usamos para variar visualmente el color de los ventrículos (rotación de tono)
-  // y aplicar una animación de sacudida que refleja la desincronización de las fibras.
   const isTdP = state.patologia === 'TORSADES_DE_POINTES';
-  const tdpAngle = state.tdpRotationAngle || 0;
-  // Opacidad del fill ventricular oscila con el eje del QRS: [0.5, 1.0]
+  const isFV  = state.patologia === 'FIB_VENTRICULAR';
+  const isFA  = state.patologia === 'FIB_AURICULAR';
+  const isAsistolia = state.patologia === 'ASISTOLIA';
+  const isEstenosis = state.patologia === 'ESTENOSIS';
+
+  const tdpAngle   = state.tdpRotationAngle || 0;
   const tdpOpacity = isTdP ? 0.5 + Math.abs(Math.sin(tdpAngle)) * 0.5 : 1.0;
-  // Color del ventrículo izquierdo vira hacia naranja cuando las fibras se desincroniza
   const leftVentricleColor = isTdP
     ? `rgba(255, ${Math.round(75 + Math.abs(Math.sin(tdpAngle)) * 80)}, 42, ${tdpOpacity})`
     : '#ff2a2a';
+
+  // Texto de estado superpuesto sobre cada ventrículo
+  const getRightVentricleLabel = () => {
+    if (isFV || isTdP) return 'Caótico';
+    if (isAsistolia)   return 'Sin actividad';
+    if (isEstenosis)   return 'Sobrecarga';
+    if (isFA)          return 'Irregular';
+    return null;
+  };
+
+  const getLeftVentricleLabel = () => {
+    if (isFV || isTdP) return 'Ineficiente';
+    if (isAsistolia)   return 'Sin actividad';
+    if (isEstenosis)   return 'Hipertrófico';
+    if (isFA)          return 'Irregular';
+    return null;
+  };
+
+  const rightLabel = getRightVentricleLabel();
+  const leftLabel  = getLeftVentricleLabel();
+
+  // Color del borde según patología
+  const borderColor =
+    isTdP          ? 'rgba(241, 196, 15, 0.7)' :
+    isFV           ? 'rgba(231, 76, 60, 0.7)'  :
+    isAsistolia    ? 'rgba(100, 100, 100, 0.5)' :
+    undefined;
+
+  // BPM display label
+  const getBpmLabel = () => {
+    if (isTdP || isFV) return `~${bpm || 220} bpm (Arritmia)`;
+    if (isFA)          return `~${bpm || 120} bpm (Irregular)`;
+    if (isAsistolia)   return '0 bpm (Paro)';
+    return null;
+  };
+  const bpmLabel = getBpmLabel();
 
   return (
     <div
@@ -26,100 +58,139 @@ const HeartVisualizer = ({ state }) => {
       style={{
         height: 'auto',
         padding: '20px',
-        // Borde pulsante ambar cuando TdP está activa como alerta visual
-        boxShadow: isTdP ? '0 0 20px 4px rgba(241, 196, 15, 0.6)' : undefined,
+        boxShadow: borderColor ? `0 0 20px 4px ${borderColor}` : undefined,
         transition: 'box-shadow 0.4s ease'
       }}
     >
-      <svg viewBox="0 0 400 400" className="anatomical-heart" style={{width: '100%', height: '350px'}}>
+      <svg viewBox="0 0 400 420" className="anatomical-heart" style={{width: '100%', height: '370px'}}>
         <defs>
           <clipPath id="ventricleClip">
-            {/* El rect baja para mostrar el llenado */}
             <rect x="0" y={liquidY} width="400" height={400 - liquidY} style={{transition: 'y 0.3s ease'}} />
           </clipPath>
-          
-          <filter id="glow-red">
-            <feGaussianBlur stdDeviation="5" result="coloredBlur"/>
-            <feMerge>
-              <feMergeNode in="coloredBlur"/>
-              <feMergeNode in="SourceGraphic"/>
-            </feMerge>
-          </filter>
         </defs>
 
-        {/* Vasos Sanguíneos (Entradas/Salidas) */}
+        {/* ── Vasos sanguíneos ── */}
         {/* Vena Cava Superior */}
-        <path d="M120 20 L120 100" stroke="#1d4e89" strokeWidth="25" fill="none" />
-        <text x="70" y="40" fill="#1d4e89" fontSize="12" fontWeight="bold">Vena Cava</text>
-        
+        <path d="M108 15 L108 100" stroke="#1d4e89" strokeWidth="22" fill="none" strokeLinecap="round"/>
+        <text x="8" y="32" fill="#5b8fcf" fontSize="11" fontWeight="bold">Vena</text>
+        <text x="8" y="45" fill="#5b8fcf" fontSize="11" fontWeight="bold">Cava</text>
+
         {/* Arteria Pulmonar */}
-        <path d="M140 20 C 140 80, 180 80, 180 160" stroke="#1d4e89" strokeWidth="20" fill="none" />
-        <text x="145" y="55" fill="#1d4e89" fontSize="12" fontWeight="bold">Art. Pulmonar</text>
+        <path d="M148 18 C 148 75, 182 78, 182 160" stroke="#1d4e89" strokeWidth="18" fill="none" strokeLinecap="round"/>
+        <text x="152" y="50" fill="#5b8fcf" fontSize="10" fontWeight="bold">Art.</text>
+        <text x="148" y="62" fill="#5b8fcf" fontSize="10" fontWeight="bold">Pulmonar</text>
 
         {/* Aorta */}
-        <path d="M260 20 C 260 80, 220 80, 220 160" stroke="#ff4b4b" strokeWidth="22" fill="none" />
-        <text x="270" y="40" fill="#ff4b4b" fontSize="12" fontWeight="bold">Aorta</text>
+        <path d="M252 18 C 252 75, 218 78, 218 160" stroke="#c0392b" strokeWidth="20" fill="none" strokeLinecap="round"/>
+        <text x="258" y="32" fill="#e74c3c" fontSize="11" fontWeight="bold">Aorta</text>
 
         {/* Venas Pulmonares */}
-        <path d="M380 70 L300 110" stroke="#ff4b4b" strokeWidth="15" fill="none" />
-        <text x="310" y="70" fill="#ff4b4b" fontSize="12" fontWeight="bold">Venas Pulmonares</text>
+        <path d="M392 65 L305 108" stroke="#c0392b" strokeWidth="13" fill="none" strokeLinecap="round"/>
+        <text x="318" y="60" fill="#e74c3c" fontSize="9" fontWeight="bold">Venas</text>
+        <text x="316" y="72" fill="#e74c3c" fontSize="9" fontWeight="bold">Pulmonares</text>
 
-        {/* Septum (Tabique central) */}
-        <path d="M200 160 L200 360" stroke="#333" strokeWidth="10" strokeLinecap="round" />
+        {/* Septum */}
+        <path d="M200 162 L200 358" stroke="#2c2c3e" strokeWidth="9" strokeLinecap="round" />
 
-        {/* --- Aurículas (Cámaras superiores) --- */}
-        {/* Aurícula Derecha (Fondo) */}
-        <path d="M70 100 C 40 100, 40 160, 100 160 C 150 160, 180 160, 190 160 L 190 100 Z" fill="#151a2a" stroke="#444" strokeWidth="2" />
-        {/* Aurícula Izquierda (Fondo) */}
-        <path d="M330 100 C 360 100, 360 160, 300 160 C 250 160, 220 160, 210 160 L 210 100 Z" fill="#2a1515" stroke="#444" strokeWidth="2" />
+        {/* ── Aurículas — fondo ── */}
+        <path d="M68 100 C 38 100, 38 162, 98 162 C 148 162, 178 162, 190 162 L 190 100 Z"
+              fill="#0e1220" stroke="#3a4a6a" strokeWidth="2" />
+        <path d="M332 100 C 362 100, 362 162, 302 162 C 252 162, 222 162, 210 162 L 210 100 Z"
+              fill="#1a0a0a" stroke="#6a2a2a" strokeWidth="2" />
 
-        {/* Contracción dinámica de Aurículas */}
+        {/* Aurículas contracción */}
         <g className={`anatomical-chamber ${state.atriaContracted ? 'contracted' : ''}`}>
-          <path d="M70 100 C 40 100, 40 160, 100 160 C 150 160, 180 160, 190 160 L 190 100 Z" fill={state.atriaContracted ? "#3a5a9a" : "transparent"} style={{transformOrigin: '130px 130px'}} />
-          <path d="M330 100 C 360 100, 360 160, 300 160 C 250 160, 220 160, 210 160 L 210 100 Z" fill={state.atriaContracted ? "#ff4b4b" : "transparent"} style={{transformOrigin: '270px 130px'}} />
+          <path d="M68 100 C 38 100, 38 162, 98 162 C 148 162, 178 162, 190 162 L 190 100 Z"
+                fill={state.atriaContracted ? '#2a4a8a' : 'transparent'}
+                style={{transformOrigin: '130px 130px'}} />
+          <path d="M332 100 C 362 100, 362 162, 302 162 C 252 162, 222 162, 210 162 L 210 100 Z"
+                fill={state.atriaContracted ? '#8a2a2a' : 'transparent'}
+                style={{transformOrigin: '270px 130px'}} />
         </g>
 
-        {/* --- Ventrículos (Cámaras inferiores) --- */}
-        {/* Ventrículo Derecho (Fondo vacío) */}
-        <path d="M70 180 C 30 250, 120 360, 190 360 L 190 180 Z" fill="#0b0c10" stroke="#444" strokeWidth="2" />
-        {/* Ventrículo Izquierdo (Fondo vacío) */}
-        <path d="M330 180 C 370 250, 280 360, 210 360 L 210 180 Z" fill="#0b0c10" stroke="#444" strokeWidth="2" />
+        {/* Labels aurículas */}
+        <text x="100" y="128" fill="#4a7acc" fontSize="10" textAnchor="middle" opacity="0.8">AD</text>
+        <text x="300" y="128" fill="#cc4a4a" fontSize="10" textAnchor="middle" opacity="0.8">AI</text>
 
-        {/* Llenado dinámico (ClipPath del Volumen) */}
-        <g clipPath="url(#ventricleClip)" className={`anatomical-chamber ${state.ventriclesContracted ? 'contracted-ventricle' : ''} ${isTdP ? 'tdp-shake' : ''}`}>
-          <path d="M70 180 C 30 250, 120 360, 190 360 L 190 180 Z" fill="#3a5a9a" style={{transformOrigin: '140px 250px', opacity: tdpOpacity}} />
-          <path d="M330 180 C 370 250, 280 360, 210 360 L 210 180 Z" fill={leftVentricleColor} style={{transformOrigin: '260px 250px'}} />
+        {/* ── Ventrículos — fondo ── */}
+        <path d="M68 180 C 28 252, 118 360, 190 360 L 190 180 Z"
+              fill="#080a10" stroke="#3a4a6a" strokeWidth="2" />
+        <path d="M332 180 C 372 252, 282 360, 210 360 L 210 180 Z"
+              fill="#100808" stroke="#6a2a2a" strokeWidth="2" />
+
+        {/* Llenado dinámico */}
+        <g clipPath="url(#ventricleClip)"
+           className={`anatomical-chamber ${state.ventriclesContracted ? 'contracted-ventricle' : ''} ${isTdP ? 'tdp-shake' : ''}`}>
+          <path d="M68 180 C 28 252, 118 360, 190 360 L 190 180 Z"
+                fill="#2a4a8a" style={{transformOrigin: '130px 265px', opacity: tdpOpacity}} />
+          <path d="M332 180 C 372 252, 282 360, 210 360 L 210 180 Z"
+                fill={leftVentricleColor} style={{transformOrigin: '270px 265px'}} />
         </g>
 
-        {/* --- Válvulas --- */}
-        {/* Válvulas Auriculoventriculares (Tricúspide y Mitral) */}
+        {/* ── Etiquetas de estado sobre ventrículos ── */}
+        {rightLabel && (
+          <text x="118" y="268" fill="#e0e8ff" fontSize="11" fontWeight="bold"
+                textAnchor="middle" opacity="0.92"
+                style={{textShadow: '0 1px 3px #000'}}>
+            {rightLabel}
+          </text>
+        )}
+        {leftLabel && (
+          <text x="282" y="268" fill="#ffe0e0" fontSize="11" fontWeight="bold"
+                textAnchor="middle" opacity="0.92">
+            {leftLabel}
+          </text>
+        )}
+
+        {/* ── Válvulas AV con labels ── */}
         <g className={`valve-group ${state.avValvesOpen ? 'open' : 'closed'}`}>
-          {/* Derecha (Tricúspide) */}
-          <line x1="80" y1="170" x2="170" y2="170" stroke="#fff" strokeWidth="4" className="anatomical-valve" />
-          {/* Izquierda (Mitral) */}
-          <line x1="230" y1="170" x2="320" y2="170" stroke="#fff" strokeWidth="4" className="anatomical-valve" />
-          <text x="180" y="175" fill="#fff" fontSize="10">AV</text>
+          {/* Tricúspide (derecha) */}
+          <line x1="78" y1="172" x2="168" y2="172" stroke="#ddd" strokeWidth="3.5" className="anatomical-valve" />
+          {/* Línea indicadora + label */}
+          <line x1="100" y1="172" x2="60" y2="195" stroke="#aaa" strokeWidth="1" opacity="0.6"/>
+          <text x="26" y="204" fill="#ccc" fontSize="9.5" textAnchor="middle">Tricúspide</text>
+
+          {/* Mitral (izquierda) */}
+          <line x1="232" y1="172" x2="322" y2="172" stroke="#ddd" strokeWidth="3.5" className="anatomical-valve" />
+          <line x1="300" y1="172" x2="340" y2="195" stroke="#aaa" strokeWidth="1" opacity="0.6"/>
+          <text x="374" y="204" fill="#ccc" fontSize="9.5" textAnchor="middle">Mitral</text>
         </g>
 
-        {/* Válvulas Semilunares (Pulmonar y Aórtica) */}
+        {/* ── Válvulas Semilunares con labels ── */}
         <g className={`valve-group ${state.slValvesOpen ? 'open' : 'closed'}`}>
-          <line x1="160" y1="140" x2="190" y2="140" stroke="#fff" strokeWidth="4" className="anatomical-valve" />
-          <line x1="210" y1="140" x2="240" y2="140" stroke="#fff" strokeWidth="4" className="anatomical-valve" />
-          <text x="180" y="145" fill="#fff" fontSize="10">SL</text>
+          {/* Pulmonar */}
+          <line x1="158" y1="142" x2="188" y2="142" stroke="#ddd" strokeWidth="3.5" className="anatomical-valve" />
+          <line x1="165" y1="142" x2="140" y2="118" stroke="#aaa" strokeWidth="1" opacity="0.6"/>
+          <text x="118" y="114" fill="#5b8fcf" fontSize="9" textAnchor="middle">Pulmonar</text>
+
+          {/* Aórtica */}
+          <line x1="212" y1="142" x2="242" y2="142" stroke="#ddd" strokeWidth="3.5" className="anatomical-valve" />
+          <line x1="235" y1="142" x2="260" y2="118" stroke="#aaa" strokeWidth="1" opacity="0.6"/>
+          <text x="282" y="114" fill="#e74c3c" fontSize="9" textAnchor="middle">Aórtica</text>
         </g>
 
-        {/* --- Animaciones de Flujo Sanguíneo --- */}
-        {/* Flujo Pasivo (Aurículas a Ventrículos) */}
+        {/* ── Flujo sanguíneo ── */}
         <g className={`flow-layer ${state.flow === 'pasivo' ? 'visible' : 'hidden'}`}>
-          <path d="M130 110 L130 240" className="blood-flow-path flow-blue" />
-          <path d="M270 110 L270 240" className="blood-flow-path flow-red" />
+          <path d="M128 112 L128 242" className="blood-flow-path flow-blue" />
+          <path d="M272 112 L272 242" className="blood-flow-path flow-red" />
+        </g>
+        <g className={`flow-layer ${state.flow === 'eyección' ? 'visible' : 'hidden'}`}>
+          <path d="M148 282 C 148 182, 158 142, 158 38" className="blood-flow-path flow-blue" />
+          <path d="M252 282 C 252 182, 242 142, 242 38" className="blood-flow-path flow-red" />
         </g>
 
-        {/* Flujo de Eyección (Ventrículos a Arterias) */}
-        <g className={`flow-layer ${state.flow === 'eyección' ? 'visible' : 'hidden'}`}>
-          <path d="M150 280 C 150 180, 160 140, 160 40" className="blood-flow-path flow-blue" />
-          <path d="M250 280 C 250 180, 240 140, 240 40" className="blood-flow-path flow-red" />
-        </g>
+        {/* ── Indicador de fase / BPM en la base del SVG ── */}
+        <rect x="60" y="372" width="280" height="40" rx="6"
+              fill={isAsistolia ? '#1a1a1a' : isTdP || isFV ? '#2a1a00' : '#0d1520'}
+              stroke={borderColor || '#333'} strokeWidth="1" opacity="0.9"/>
+        <text x="200" y="388" fill="#aaa" fontSize="9.5" textAnchor="middle" letterSpacing="1">
+          FRECUENCIA
+        </text>
+        <text x="200" y="405"
+              fill={isTdP || isFV ? '#f1c40f' : isAsistolia ? '#777' : '#66fcf1'}
+              fontSize="13" fontWeight="bold" textAnchor="middle">
+          {bpmLabel || `${bpm || 60} bpm`}
+        </text>
       </svg>
     </div>
   );

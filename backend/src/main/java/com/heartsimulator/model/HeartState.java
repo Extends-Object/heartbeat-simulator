@@ -401,7 +401,7 @@ public class HeartState {
                     this.ventricularPressure = 15.0;
                     this.arterialPressure = 80.0;
                     this.ventricularVolume += 10.0;
-                    this.ecgSignal = 0.2;
+                    this.ecgSignal = 0.25; // Onda P prominente: sobrecarga auricular izquierda (LVH)
                     break;
                 case ASISTOLIA:
                     this.atrialPressure = Math.random() * 5.0;
@@ -412,14 +412,13 @@ public class HeartState {
 
                 case TORSADES_DE_POINTES:
                     // En TdP la actividad auricular es aplastada por la taquicardia ventricular.
-                    // La amplitud del ECG rota sinusoidalmente (firma de TdP).
-                    // En TdP no hay onda P visible (actividad auricular aplastada).
                     this.atriaContracted = false;
                     this.atrialPressure = 4.0 + (Math.random() * 2.0);
-                    this.ventricularPressure = 10.0;
-                    this.arterialPressure = Math.max(40.0, this.arterialPressure);
-                    // Línea isoeléctrica breve con mínimo ruido (entre complejos QRS)
-                    this.ecgSignal = (Math.random() * 0.15) - 0.07;
+                    this.ventricularPressure = 5.0 + Math.random() * 15.0;  // caótica, baja
+                    this.arterialPressure = 33.0 + Math.random() * 12.0;   // colapso inmediato ~35 mmHg
+                    this.ventricularVolume = 89.0 + Math.random() * 7.0;   // jitter tight, sin llenado real
+                    // Línea isoeléctrica limpia entre complejos QRS
+                    this.ecgSignal = (Math.random() * 0.04) - 0.02;
                     break;
             }
 
@@ -487,7 +486,7 @@ public class HeartState {
                     this.atrialPressure = 15.0;
                     this.ventricularPressure = 170.0; // Pico alto
                     this.arterialPressure = 80.0;
-                    this.ecgSignal = 1.5;
+                    this.ecgSignal = 2.0; // Onda R tall: criterio de LVH (voltaje aumentado)
                     break;
                 case ASISTOLIA:
                     this.atrialPressure = 0.0;
@@ -497,14 +496,18 @@ public class HeartState {
                     break;
 
                 case TORSADES_DE_POINTES:
-                    // Pico del QRS rotatorio: la amplitud varía con sin(ángulo),
-                    // produciendo la apariencia de "giro" del complejo QRS en el ECG.
-                    // Amplitud 1.8 mV para que la rotación sea claramente visible en el gráfico.
-                    double tdpPeak = Math.sin(this.tdpRotationAngle);
+                    // QRS polimorfo: amplitud sinusoidal (torsión del eje) + ruido aleatorio
+                    // → ni la dirección ni la altura son constantes latido a latido.
+                    double tdpSin  = Math.sin(this.tdpRotationAngle);
+                    double tdpNoise = (Math.random() * 0.5) - 0.25; // ±0.25 componente irregular
+                    double tdpPeak = tdpSin + tdpNoise;
+                    // Clamp a [-2, 2] para no salir del eje Y del gráfico
+                    tdpPeak = Math.max(-1.0, Math.min(1.0, tdpPeak));
                     this.atrialPressure = 4.0 + Math.random() * 3.0;
-                    this.ventricularPressure = 60.0 + Math.abs(tdpPeak) * 60.0;
-                    this.arterialPressure = Math.max(40.0, this.arterialPressure);
-                    this.ecgSignal = tdpPeak * 1.8; // rota entre -1.8 y +1.8 mV
+                    this.ventricularPressure = 15.0 + Math.random() * 30.0; // caótica, 15-45 mmHg
+                    this.arterialPressure = 33.0 + Math.random() * 12.0;   // colapso inmediato
+                    this.ventricularVolume = 88.0 + Math.random() * 8.0;   // mínima variación
+                    this.ecgSignal = tdpPeak * 2.0; // rota entre -2 y +2 mV con irregularidad
                     break;
             }
 
@@ -512,8 +515,11 @@ public class HeartState {
             notifyStateChange("Contracción isovolumétrica ventricular");
 
             if (patologia != Patologia.FIB_VENTRICULAR && patologia != Patologia.FIB_AURICULAR
-                    && patologia != Patologia.TORSADES_DE_POINTES) {
-                this.ecgSignal = -0.3; 
+                    && patologia != Patologia.TORSADES_DE_POINTES && patologia != Patologia.ESTENOSIS) {
+                this.ecgSignal = -0.3;
+            } else if (patologia == Patologia.ESTENOSIS) {
+                // Onda S profunda post-QRS: transición abrupta hacia ST deprimido (strain LVH)
+                this.ecgSignal = -0.8;
             }
         } finally {
             lock.unlock();
@@ -555,6 +561,7 @@ public class HeartState {
                     this.ventricularPressure = 200.0; // Pico altísimo
                     this.arterialPressure = 90.0; // Limitado
                     this.ventricularVolume = 100.0; // Residual alto
+                    this.ecgSignal = -1.0; // Depresión ST pronunciada: strain pattern severo de LVH
                     break;
                 case ASISTOLIA:
                     this.atrialPressure = 0.0;
@@ -563,13 +570,13 @@ public class HeartState {
                     break;
 
                 case TORSADES_DE_POINTES:
-                    // Eyección ineficiente: múltiples focos de Purkinje desincronizados
-                    // impiden una contracción coordinada. La presión arterial cae progresivamente.
+                    // Eyección ineficiente: contracción desincronizada, sin gasto cardíaco efectivo.
                     this.atrialPressure = 4.0 + Math.random() * 2.0;
-                    this.ventricularPressure = 50.0 + Math.abs(Math.sin(this.tdpRotationAngle)) * 50.0;
-                    this.arterialPressure = Math.max(40.0, this.arterialPressure - 2.0); // cae gradualmente
-                    this.ventricularVolume = 80.0 + Math.random() * 30.0; // vaciado parcial e irregular
-                    this.ecgSignal = Math.sin(this.tdpRotationAngle) * 0.8;
+                    this.ventricularPressure = 10.0 + Math.random() * 30.0; // caótica, sin picos
+                    this.arterialPressure = 33.0 + Math.random() * 12.0;   // plana, colapsada
+                    this.ventricularVolume = 87.0 + Math.random() * 9.0;   // mínima eyección (jitter)
+                    // Retorno inmediato a isoeléctrica (sin T wave a 220 BPM)
+                    this.ecgSignal = (Math.random() * 0.06) - 0.03;
                     break;
             }
 
@@ -597,11 +604,16 @@ public class HeartState {
             
             switch (patologia) {
                 case NORMAL:
+                    this.atrialPressure = 5.0;
+                    this.ventricularPressure = 10.0;
+                    this.arterialPressure = 80.0;
+                    this.ecgSignal = (Math.random() * 0.2) - 0.1; // Onda T positiva normal
+                    break;
                 case ESTENOSIS:
                     this.atrialPressure = 5.0;
                     this.ventricularPressure = 10.0;
                     this.arterialPressure = 80.0;
-                    this.ecgSignal = (Math.random() * 0.2) - 0.1;
+                    this.ecgSignal = -0.6; // Onda T claramente invertida: strain pattern de LVH
                     break;
                 case FIB_AURICULAR:
                     this.atrialPressure = 5.0;
@@ -623,12 +635,12 @@ public class HeartState {
                     break;
 
                 case TORSADES_DE_POINTES:
-                    // Relajación rápida (taquicardia 200-250 lpm) con QT prolongado característico.
-                    // La onda T está "englobada" en el siguiente QRS por la alta frecuencia.
+                    // Relajación mínima a 220 BPM: no hay tiempo real para relajarse.
                     this.atrialPressure = 4.0;
-                    this.ventricularPressure = 8.0 + Math.random() * 5.0;
-                    this.arterialPressure = Math.max(40.0, this.arterialPressure);
-                    this.ecgSignal = Math.sin(this.tdpRotationAngle) * 0.5; // onda T rotada
+                    this.ventricularPressure = 5.0 + Math.random() * 10.0;  // muy baja, caótica
+                    this.arterialPressure = 34.0 + Math.random() * 10.0;    // plana, colapsada
+                    this.ventricularVolume = 90.0 + Math.random() * 6.0;    // jitter tight
+                    this.ecgSignal = (Math.random() * 0.06) - 0.03;         // isoeléctrica
                     break;
             }
 
@@ -682,13 +694,13 @@ public class HeartState {
                     break;
 
                 case TORSADES_DE_POINTES:
-                    // Diástole muy corta por la taquicardia (200-250 lpm).
-                    // Llenado ventricular incompleto → volumen telediastólico reducido.
+                    // Diástole casi inexistente a 220 BPM: no hay tiempo de llenado real.
+                    // El volumen prácticamente no varía entre sístole y diástole → jitter plano.
                     this.atrialPressure = 4.0 + Math.random() * 2.0;
-                    this.ventricularPressure = 2.0;
-                    this.arterialPressure = Math.max(40.0, this.arterialPressure);
-                    this.ventricularVolume = 90.0 + Math.random() * 20.0; // llenado parcial
-                    this.ecgSignal = (Math.random() * 0.2) - 0.1; // línea isoeléctrica con ruido
+                    this.ventricularPressure = 3.0 + Math.random() * 8.0;  // caótica, baja
+                    this.arterialPressure = 34.0 + Math.random() * 10.0;   // plana, colapsada
+                    this.ventricularVolume = 89.0 + Math.random() * 8.0;   // jitter tight, sin llenado
+                    this.ecgSignal = (Math.random() * 0.04) - 0.02;        // isoeléctrica limpia
                     break;
             }
 

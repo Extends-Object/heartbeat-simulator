@@ -22,6 +22,8 @@ function App() {
   // Un intervalo independiente vuelca el buffer al estado de React a ~10fps,
   // reduciendo de ~18 re-renders/segundo a máximo 10 para ChartsPanel y LogViewer.
   const logsBufferRef = useRef([]);
+  // Rastrea la patología anterior para detectar transiciones automáticas (ej: TdP → NORMAL)
+  const lastPatologiaRef = useRef(null);
 
   const toggleMute = () => {
     const newMuted = !isMutedRef.current;
@@ -114,6 +116,18 @@ function App() {
         if (data.phase === "Contracción Isovolumétrica") playBeep(950, 0.1, 0.2);
         if (data.phase === "Relajación Isovolumétrica") playBeep(1100, 0.08, 0.15);
         lastPhase.current = data.phase;
+      }
+
+      // Detectar transiciones automáticas de patología (ej: TdP → NORMAL vía PurkinjeTask,
+      // o TdP → FV por degeneración) y sincronizar el BPM del slider con el backend.
+      const prevPatologia = lastPatologiaRef.current;
+      if (prevPatologia !== data.patologia) {
+        if (data.patologia === 'NORMAL') {
+          setBpm(60);
+        } else if (data.patologia === 'FIB_VENTRICULAR' && prevPatologia === 'TORSADES_DE_POINTES') {
+          setBpm(200);
+        }
+        lastPatologiaRef.current = data.patologia;
       }
 
       // Acumular en buffer sin disparar re-render.
@@ -315,7 +329,7 @@ function App() {
 
       <div className="visualizer-column">
         {heartState ? (
-          <HeartVisualizer state={heartState} />
+          <HeartVisualizer state={heartState} bpm={bpm} />
         ) : (
           <div className="glass-panel" style={{ height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <h2>Esperando conexión con el Backend...</h2>
@@ -323,13 +337,15 @@ function App() {
         )}
         
         <div className="controls glass-panel" style={{marginTop: '10px'}}>
-          <label style={{ fontWeight: 'bold' }}>Frecuencia (BPM): {bpm}</label>
-          <input 
+          <label style={{ fontWeight: 'bold' }}>
+            Frecuencia (BPM): {heartState?.patologia === 'ASISTOLIA' ? 0 : bpm}
+          </label>
+          <input
             type="range"
             min="30" max="250"
-            value={bpm} 
-            onChange={handleBpmChange} 
-            disabled={heartState && heartState.mode !== 'CONTINUOUS'}
+            value={bpm}
+            onChange={handleBpmChange}
+            disabled={heartState && (heartState.mode !== 'CONTINUOUS' || heartState.patologia === 'ASISTOLIA')}
           />
         </div>
       </div>
