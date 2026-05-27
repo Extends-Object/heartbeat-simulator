@@ -32,22 +32,18 @@ import com.heartsimulator.concurrency.Pacemaker;
 public class PurkinjeTask implements Runnable {
 
     // ── Semáforo compartido ───────────────────────────────────────────────────
-    // Semaphore(1): token binario de despolarización.
-    // Solo una de las 3 fibras puede tenerlo a la vez.
+    // Semaphore(1): token binario de despolarización. Solo una de las 3 fibras puede tenerlo a la vez.
     private final Semaphore depolarizationToken = new Semaphore(1);
 
     private final HeartState heartState;
     private final Pacemaker pacemaker;
 
     // Incremento de ángulo por ciclo (radianes).
-    // 2π / ~8 ciclos = 0.785 rad → la amplitud completa un giro en ~8 latidos,
-    // haciendo la "torsión del eje" claramente visible en el ECG.
+    // 2π / ~8 ciclos = 0.785 rad → la amplitud completa un giro en ~8 latidos, haciendo la "torsión del eje" claramente visible en el ECG.
     private static final double ANGLE_INCREMENT = Math.PI / 4.0;
-
     // Número de ciclos de TdP antes de resolver (sorteado al inicio de cada episodio)
     private int maxTdpCycles = 10;
     private int currentTdpCycle = 0;
-
     // Probabilidad de degeneración a FV (vs. terminación espontánea)
     private static final double FV_DEGENERATION_PROBABILITY = 0.45;
 
@@ -92,7 +88,6 @@ public class PurkinjeTask implements Runnable {
                 }
 
                 // ── TdP ACTIVA ────────────────────────────────────────────────────────
-
                 // Primer ciclo del episodio: sortear duración (5-20 latidos)
                 if (currentTdpCycle == 0) {
                     maxTdpCycles = 5 + (int)(Math.random() * 16); // [5, 20]

@@ -64,8 +64,7 @@ public class PurkinjeFiber implements Runnable {
             try {
                 Patologia pat = heartState.getPatologia();
 
-                // Esta fibra solo actúa cuando hay TdP activa.
-                // Cuando la patología cambia, el hilo queda en espera pasiva.
+                // Esta fibra solo actúa cuando hay TdP activa. Cuando la patología cambia, el hilo queda en espera pasiva.
                 if (pat != Patologia.TORSADES_DE_POINTES) {
                     Thread.sleep(200);
                     continue;
